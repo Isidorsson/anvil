@@ -1,5 +1,7 @@
 <script lang="ts">
   import Canvas from './Canvas.svelte';
+  import CanvasControls from './CanvasControls.svelte';
+  import Minimap from './Minimap.svelte';
   import Sidebar from '../sidebar/Sidebar.svelte';
   import TerminalTile from '../terminal/TerminalTile.svelte';
   import { canvas } from '../state/canvasState.svelte';
@@ -29,8 +31,8 @@
     canvas.bringToFront(id);
   }
 
-  function onSpawn() {
-    void canvasOps.spawnAtCenter();
+  function onSpawn(shellId?: string) {
+    void canvasOps.spawnAtCenter({ shellId });
   }
 
   function onContextSpawn(worldX: number, worldY: number) {
@@ -47,5 +49,7 @@
         <TerminalTile {tile} />
       {/each}
     </Canvas>
+    <CanvasControls />
+    <Minimap />
   </div>
 </div>

@@ -46,7 +46,10 @@
     e.preventDefault();
     // Trackpad/wheel: scroll = pan, ctrl+scroll OR pinch = zoom.
     if (e.ctrlKey || e.metaKey) {
-      const factor = e.deltaY > 0 ? -0.1 : 0.1;
+      // Multiplicative step so zoom feels even across the range — a flat 0.1
+      // is huge at zoom 0.1 and tiny at zoom 3.
+      const z = canvas.viewport.zoom;
+      const factor = e.deltaY > 0 ? -z * 0.15 : z * 0.15;
       canvas.zoomAt(e.clientX, e.clientY, factor);
     } else {
       canvas.panBy(-e.deltaX, -e.deltaY);
@@ -76,7 +79,7 @@
 >
   <div
     class="absolute left-0 top-0 origin-top-left will-change-transform"
-    style:transform="translate({canvas.viewport.x}px, {canvas.viewport.y}px)"
+    style:transform="translate({canvas.viewport.x}px, {canvas.viewport.y}px) scale({canvas.viewport.zoom})"
   >
     {@render children?.()}
   </div>

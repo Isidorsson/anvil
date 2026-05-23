@@ -9,12 +9,37 @@
     killTerminal
   } from '../ipc/wails';
   import { canvas, type TerminalTileState } from '../state/canvasState.svelte';
+  import { canvasOps } from '../canvas/canvasOps.svelte';
 
   interface Props {
     tile: TerminalTileState;
   }
 
   let { tile }: Props = $props();
+
+  // Frustum culling: a tile fully outside the visible viewport (plus a small
+  // prefetch margin) skips paint via visibility:hidden + content-visibility.
+  // xterm + PTY stay mounted — incoming bytes still hit the buffer and replay
+  // instantly when the tile scrolls back in. Without culling, every tile
+  // repaints its canvas every animation frame even when nothing on screen
+  // would change.
+  const CULL_MARGIN = 200;
+  const visible = $derived.by(() => {
+    const z = canvas.viewport.zoom;
+    const left = tile.x * z + canvas.viewport.x;
+    const top = tile.y * z + canvas.viewport.y;
+    const right = left + tile.width * z;
+    const bottom = top + tile.height * z;
+    const vw = canvasOps.viewWidth;
+    const vh = canvasOps.viewHeight;
+    if (vw === 0 || vh === 0) return true; // pre-measure: assume visible
+    return (
+      right >= -CULL_MARGIN &&
+      bottom >= -CULL_MARGIN &&
+      left <= vw + CULL_MARGIN &&
+      top <= vh + CULL_MARGIN
+    );
+  });
 
   let termEl: HTMLDivElement;
   let headerEl: HTMLDivElement;
@@ -108,6 +133,10 @@
   style:width="{tile.width}px"
   style:height="{tile.height}px"
   style:z-index={tile.zIndex}
+  style:visibility={visible ? 'visible' : 'hidden'}
+  style:content-visibility={visible ? 'visible' : 'hidden'}
+  style:pointer-events={visible ? 'auto' : 'none'}
+  style:contain-intrinsic-size="{tile.width}px {tile.height}px"
   onpointerdown={stopPointer}
   onwheel={(e) => e.stopPropagation()}
 >
