@@ -44,16 +44,17 @@
 
   function onWheel(e: WheelEvent) {
     e.preventDefault();
-    // Trackpad/wheel: scroll = pan, ctrl+scroll OR pinch = zoom.
-    if (e.ctrlKey || e.metaKey) {
-      // Multiplicative step so zoom feels even across the range — a flat 0.1
-      // is huge at zoom 0.1 and tiny at zoom 3.
-      const z = canvas.viewport.zoom;
-      const factor = e.deltaY > 0 ? -z * 0.15 : z * 0.15;
-      canvas.zoomAt(e.clientX, e.clientY, factor);
-    } else {
+    // Wheel = zoom (anchored at cursor). Shift+wheel = pan, for trackpad users
+    // and anyone who wants to scroll the world without changing scale.
+    // Multiplicative step so zoom feels even across the range — a flat 0.1
+    // is huge at zoom 0.1 and tiny at zoom 3.
+    if (e.shiftKey) {
       canvas.panBy(-e.deltaX, -e.deltaY);
+      return;
     }
+    const z = canvas.viewport.zoom;
+    const factor = e.deltaY > 0 ? -z * 0.15 : z * 0.15;
+    canvas.zoomAt(e.clientX, e.clientY, factor);
   }
 
   function onContextMenu(e: MouseEvent) {
