@@ -45,6 +45,11 @@
     onDragEnd
   }: Props = $props();
 
+  // Treat absence of an onDragStart callback as "reorder disabled" (set by
+  // ProjectsView while a filter is active — the partial view makes the drop
+  // position ambiguous). When disabled, hide the grip + refuse to arm a drag.
+  const reorderable = $derived(onDragStart !== undefined);
+
   let editingName = $state(false);
   let draftName = $state('');
   let editDialogOpen = $state(false);
@@ -169,21 +174,23 @@
 >
   <!-- title row: grip + name + 3 header actions -->
   <div class="flex items-center gap-1.5">
-    <Tooltip label="Drag to reorder">
-      {#snippet trigger(props)}
-        <button
-          {...props}
-          type="button"
-          aria-label="Drag to reorder"
-          class="-ml-1 cursor-grab touch-none rounded p-0.5 text-slate-600 opacity-0 transition hover:bg-slate-800 hover:text-slate-300 group-hover:opacity-100 active:cursor-grabbing"
-          onmousedown={() => (dragArmed = true)}
-          onmouseup={() => (dragArmed = false)}
-          onmouseleave={() => (dragArmed = false)}
-        >
-          <GripVertical size={12} />
-        </button>
-      {/snippet}
-    </Tooltip>
+    {#if reorderable}
+      <Tooltip label="Drag to reorder">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            type="button"
+            aria-label="Drag to reorder"
+            class="-ml-1 cursor-grab touch-none rounded p-0.5 text-slate-600 opacity-0 transition hover:bg-slate-800 hover:text-slate-300 group-hover:opacity-100 active:cursor-grabbing"
+            onmousedown={() => (dragArmed = true)}
+            onmouseup={() => (dragArmed = false)}
+            onmouseleave={() => (dragArmed = false)}
+          >
+            <GripVertical size={12} />
+          </button>
+        {/snippet}
+      </Tooltip>
+    {/if}
 
     {#if editingName}
       <input
