@@ -3,6 +3,7 @@ package pty
 import (
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
@@ -76,8 +77,14 @@ func newSession(cfg SpawnConfig) (*Session, error) {
 	if len(cfg.Env) > 0 {
 		cmd.Env = cfg.Env
 	}
+	// Default the working directory to the user's home dir rather than letting
+	// the child inherit the running app's binary location (which surfaces a
+	// confusing path like the install dir to anyone opening a fresh terminal
+	// without an active project). UserHomeDir failure falls through to inherit.
 	if cfg.Cwd != "" {
 		cmd.Dir = cfg.Cwd
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cmd.Dir = home
 	}
 	if err := cmd.Start(); err != nil {
 		_ = p.Close()

@@ -44,6 +44,9 @@ export interface Settings {
   editorCommand: string;
   /** Shell ID (from ShellInfo.id) used for new terminals. Empty = first detected. */
   defaultShell?: string;
+  /** Project ID whose path is used as the cwd for sidebar-spawned terminals.
+   * Empty = fall back to the user's home dir. */
+  activeProjectId?: string;
 }
 
 type WailsBindings = {

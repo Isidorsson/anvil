@@ -85,6 +85,11 @@ class ProjectsStore {
     try {
       await removeProject(id);
       this.projects = this.projects.filter((p) => p.id !== id);
+      // Backend clears the activeProjectId on remove; mirror that locally so
+      // the UI doesn't keep showing a pin on a now-deleted project.
+      if (this.settings.activeProjectId === id) {
+        this.settings = { ...this.settings, activeProjectId: '' };
+      }
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
     }
@@ -153,6 +158,28 @@ class ProjectsStore {
       this.settings = next;
       this.error = null;
     } catch (err) {
+      this.error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  /** The project currently flagged as the new-terminal cwd target, or null. */
+  get activeProject(): Project | null {
+    const id = this.settings.activeProjectId;
+    if (!id) return null;
+    return this.projects.find((p) => p.id === id) ?? null;
+  }
+
+  /** Pin a project as the spawn target. Pass null to clear. Optimistic write —
+   * UI updates immediately, persists in the background. */
+  async setActiveProject(id: string | null): Promise<void> {
+    const next: Settings = { ...this.settings, activeProjectId: id ?? '' };
+    const prev = this.settings;
+    this.settings = next;
+    try {
+      await updateSettings(next);
+      this.error = null;
+    } catch (err) {
+      this.settings = prev;
       this.error = err instanceof Error ? err.message : String(err);
     }
   }

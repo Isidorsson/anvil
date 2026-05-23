@@ -59,11 +59,16 @@ class CanvasOps {
   async spawnAt(worldX: number, worldY: number, opts: SpawnOpts = {}): Promise<string | null> {
     const shells = await this.loadShells().catch(() => [] as ShellInfo[]);
     const shell = this.pickShell(shells, opts.shellId);
+    // If the caller didn't pin a cwd, fall back to the pinned project's path so
+    // sidebar-spawned terminals land in the user's working folder instead of
+    // wherever the app binary was launched. Empty here → backend then falls
+    // back to the user's home dir.
+    const cwd = opts.cwd ?? projectsStore.activeProject?.path;
     try {
       const res = await spawn({
         shell: shell?.path,
         args: shell?.args ?? undefined,
-        cwd: opts.cwd,
+        cwd,
         cols: 80,
         rows: 24
       });

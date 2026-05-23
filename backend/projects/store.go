@@ -41,6 +41,11 @@ type Settings struct {
 	// explicit shell override. Empty string = "first detected" — the previous
 	// behaviour, preserved for forward-compat with old settings files.
 	DefaultShell string `json:"defaultShell,omitempty"`
+	// ActiveProjectID is the project most recently pinned/used as the spawn
+	// target. New terminals opened from the sidebar fall back to this project's
+	// path when no explicit cwd is supplied. Empty = no project pinned, falls
+	// back to the user's home dir.
+	ActiveProjectID string `json:"activeProjectId,omitempty"`
 }
 
 func defaultSettings() Settings {
@@ -249,7 +254,16 @@ func (s *Store) Remove(id string) error {
 		return nil
 	}
 	s.projects = append(s.projects[:idx], s.projects[idx+1:]...)
-	return s.persistProjectsLocked()
+	if err := s.persistProjectsLocked(); err != nil {
+		return err
+	}
+	// Drop the pin if it referenced the just-removed project so the spawn
+	// fallback doesn't dangle on a stale id.
+	if s.settings.ActiveProjectID == id {
+		s.settings.ActiveProjectID = ""
+		return s.persistSettingsLocked()
+	}
+	return nil
 }
 
 // Rename updates the display name of a project. Path is immutable — to change

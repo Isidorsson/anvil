@@ -2,7 +2,7 @@
   import { canvas } from '../state/canvasState.svelte';
   import { canvasOps } from '../canvas/canvasOps.svelte';
   import { projectsStore } from '../state/projectsState.svelte';
-  import { Plus, TerminalSquare, Anvil, X, Trash2, ChevronDown, Check } from '@lucide/svelte';
+  import { Plus, TerminalSquare, Anvil, X, Trash2, ChevronDown, Check, Pin } from '@lucide/svelte';
   import Tooltip from '../ui/Tooltip.svelte';
   import type { ShellInfo } from '../ipc/wails';
 
@@ -49,6 +49,12 @@
   }
 
   const defaultShellId = $derived(projectsStore.settings.defaultShell ?? '');
+  const activeProject = $derived(projectsStore.activeProject);
+  const spawnTooltip = $derived(
+    activeProject
+      ? `Spawn terminal in ${activeProject.name}`
+      : 'Spawn terminal (in home dir — pin a project to override)'
+  );
 </script>
 
 <aside class="flex h-full w-60 shrink-0 flex-col border-r border-slate-800 bg-[#0a0e16]">
@@ -72,7 +78,7 @@
       </Tooltip>
 
       <div bind:this={menuEl} class="relative flex items-center">
-        <Tooltip label="Spawn terminal (default shell)">
+        <Tooltip label={spawnTooltip}>
           {#snippet trigger(props)}
             <button
               {...props}
@@ -125,6 +131,25 @@
       </div>
     </div>
   </header>
+
+  {#if activeProject}
+    <Tooltip label="Click to unpin — new terminals will use home dir" side="bottom">
+      {#snippet trigger(props)}
+        <button
+          {...props}
+          type="button"
+          class="flex w-full items-center gap-1.5 border-t border-slate-800/80 bg-emerald-500/5 px-3 py-1 text-left text-[11px] text-emerald-300/90 hover:bg-emerald-500/10"
+          onclick={() => projectsStore.setActiveProject(null)}
+          aria-label="Unpin {activeProject.name}"
+        >
+          <Pin size={10} class="shrink-0" />
+          <span class="min-w-0 flex-1 truncate" title={activeProject.path}>
+            {activeProject.name}
+          </span>
+        </button>
+      {/snippet}
+    </Tooltip>
+  {/if}
 
   <ul class="flex-1 overflow-y-auto border-t border-slate-800/80">
     {#each canvas.list as tile (tile.id)}

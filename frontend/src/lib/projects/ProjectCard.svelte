@@ -12,7 +12,9 @@
     SlidersHorizontal,
     Play,
     GripVertical,
-    Terminal
+    Terminal,
+    Pin,
+    PinOff
   } from '@lucide/svelte';
   import { openInEditor, revealInExplorer, openProjectURL, type Project } from '../ipc/wails';
   import { projectsStore } from '../state/projectsState.svelte';
@@ -54,6 +56,14 @@
   // featured bar with one-tap run. Falls back to a hint when none is set.
   const primaryCommand = $derived(project.commands?.[0] ?? null);
 
+  // True when this card is the pinned cwd target for sidebar-spawned terminals.
+  const isActive = $derived(projectsStore.settings.activeProjectId === project.id);
+
+  function togglePin() {
+    void projectsStore.setActiveProject(isActive ? null : project.id);
+    toast.success(isActive ? 'Unpinned' : 'Pinned', project.name);
+  }
+
   function startRename() {
     draftName = project.name;
     editingName = true;
@@ -84,6 +94,7 @@
     return runAction('editor', () => openInEditor(project.id), 'Could not open editor');
   }
   function doOpenTerminal() {
+    void projectsStore.setActiveProject(project.id);
     return runAction(
       'terminal',
       () => canvasOps.openTerminalInCwd(project.path),
@@ -107,6 +118,7 @@
     }
   }
   function runCommand(label: string, cmd: string) {
+    void projectsStore.setActiveProject(project.id);
     toast.info(`Running ${label}`, cmd);
     return runAction(
       `cmd:${cmd}`,
@@ -136,7 +148,9 @@
 <div
   role="listitem"
   aria-label={project.name}
-  class="group relative flex flex-col gap-2 rounded-xl border border-slate-700/60 bg-[#0d1117] p-3 transition hover:border-slate-600"
+  class="group relative flex flex-col gap-2 rounded-xl border bg-[#0d1117] p-3 transition {isActive
+    ? 'border-emerald-500/60 shadow-lg shadow-emerald-500/10'
+    : 'border-slate-700/60 hover:border-slate-600'}"
   class:opacity-40={dragging}
   class:before:absolute={dropEdge}
   class:before:-left-1.5={dropEdge === 'before'}
@@ -190,8 +204,32 @@
     {:else}
       <h3 class="flex-1 truncate text-sm font-semibold text-slate-100" title={project.path}>
         {project.name}
+        {#if isActive}
+          <span class="ml-1 align-middle text-[10px] font-normal text-emerald-400">● active</span>
+        {/if}
       </h3>
       <div class="flex shrink-0 items-center gap-0.5 opacity-60 transition group-hover:opacity-100">
+        <Tooltip label={isActive ? 'Unpin as new-terminal target' : 'Pin as new-terminal target'}>
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              class="rounded p-1 hover:bg-slate-800"
+              class:text-emerald-400={isActive}
+              class:hover:text-emerald-300={isActive}
+              class:text-slate-400={!isActive}
+              class:hover:text-slate-100={!isActive}
+              onclick={togglePin}
+              aria-label={isActive ? 'Unpin' : 'Pin'}
+              aria-pressed={isActive}
+            >
+              {#if isActive}
+                <PinOff size={12} />
+              {:else}
+                <Pin size={12} />
+              {/if}
+            </button>
+          {/snippet}
+        </Tooltip>
         <Tooltip label="URL + commands">
           {#snippet trigger(props)}
             <button
