@@ -45,6 +45,15 @@ func (a *API) RenameProject(id, name string) error {
 	return a.projects.Rename(id, name)
 }
 
+// ReorderProjects rewrites the project order to match the supplied id list.
+// Used by the drag-to-reorder UI on the Projects view.
+func (a *API) ReorderProjects(ids []string) error {
+	if a.projects == nil {
+		return errStoreUnavailable
+	}
+	return a.projects.Reorder(ids)
+}
+
 // GetSettings returns the current global settings.
 func (a *API) GetSettings() (projects.Settings, error) {
 	if a.projects == nil {
@@ -97,4 +106,39 @@ func (a *API) PickDirectory() (string, error) {
 	return wailsRuntime.OpenDirectoryDialog(a.ctx, wailsRuntime.OpenDialogOptions{
 		Title: "Select project folder",
 	})
+}
+
+// SetProjectURL stores a per-project URL (dev server, docs, anything).
+func (a *API) SetProjectURL(id, url string) error {
+	if a.projects == nil {
+		return errStoreUnavailable
+	}
+	return a.projects.SetURL(id, url)
+}
+
+// SetProjectCommands replaces the saved-commands list for a project.
+func (a *API) SetProjectCommands(id string, cmds []projects.Command) error {
+	if a.projects == nil {
+		return errStoreUnavailable
+	}
+	return a.projects.SetCommands(id, cmds)
+}
+
+// OpenProjectURL launches the OS default browser at the project's URL.
+func (a *API) OpenProjectURL(id string) error {
+	if a.projects == nil {
+		return errStoreUnavailable
+	}
+	p, ok := a.projects.Get(id)
+	if !ok {
+		return errors.New("project not found")
+	}
+	if p.URL == "" {
+		return errors.New("project has no URL set")
+	}
+	if a.ctx == nil {
+		return errors.New("ipc: API not started")
+	}
+	wailsRuntime.BrowserOpenURL(a.ctx, p.URL)
+	return nil
 }

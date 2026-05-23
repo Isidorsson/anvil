@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -13,12 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// Command is a user-defined named shell command that runs at a project's path.
+// Persisted as part of the parent Project; not addressable on its own.
+type Command struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Cmd   string `json:"cmd"`
+}
+
 // Project is a user-registered working directory the UI can act on.
 type Project struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Path      string `json:"path"`
-	CreatedAt int64  `json:"createdAt"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Path      string    `json:"path"`
+	CreatedAt int64     `json:"createdAt"`
+	URL       string    `json:"url,omitempty"`
+	Commands  []Command `json:"commands,omitempty"`
 }
 
 // Settings is the global app-level config. Kept tiny on purpose; grow only as
@@ -28,6 +37,10 @@ type Settings struct {
 	// final argument when the user hits "Open in editor". Examples: `code`,
 	// `cursor`, `subl`, `nvim`. Must be on PATH.
 	EditorCommand string `json:"editorCommand"`
+	// DefaultShell is the ShellInfo.ID used when spawning a terminal without an
+	// explicit shell override. Empty string = "first detected" — the previous
+	// behaviour, preserved for forward-compat with old settings files.
+	DefaultShell string `json:"defaultShell,omitempty"`
 }
 
 func defaultSettings() Settings {
@@ -132,17 +145,47 @@ func (s *Store) persistSettingsLocked() error {
 	return writeAtomic(s.settingsPath(), data)
 }
 
-// List returns a copy of the current project list sorted by creation time
-// (oldest first). Copying prevents callers from mutating store state.
+// List returns a copy of the current project list in user-controlled order.
+// Order is the slice order on disk — Add appends, Reorder rewrites it.
 func (s *Store) List() []Project {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]Project, len(s.projects))
 	copy(out, s.projects)
-	sort.SliceStable(out, func(i, j int) bool {
-		return out[i].CreatedAt < out[j].CreatedAt
-	})
 	return out
+}
+
+// Reorder rewrites the project slice to match the supplied id order. Unknown
+// ids are ignored; ids present in the store but missing from the input keep
+// their relative order and are appended at the end (so a partial reorder
+// from a stale frontend cannot drop projects).
+func (s *Store) Reorder(ids []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byID := make(map[string]Project, len(s.projects))
+	for _, p := range s.projects {
+		byID[p.ID] = p
+	}
+	next := make([]Project, 0, len(s.projects))
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if p, ok := byID[id]; ok && !seen[id] {
+			next = append(next, p)
+			seen[id] = true
+		}
+	}
+	for _, p := range s.projects {
+		if !seen[p.ID] {
+			next = append(next, p)
+		}
+	}
+	prev := s.projects
+	s.projects = next
+	if err := s.persistProjectsLocked(); err != nil {
+		s.projects = prev
+		return err
+	}
+	return nil
 }
 
 // Add validates and inserts a project. Duplicate paths are rejected; a project
@@ -221,6 +264,48 @@ func (s *Store) Rename(id, name string) error {
 	for i := range s.projects {
 		if s.projects[i].ID == id {
 			s.projects[i].Name = name
+			return s.persistProjectsLocked()
+		}
+	}
+	return errors.New("projects: unknown id")
+}
+
+// SetURL persists a per-project dev URL (e.g. http://localhost:5173). Empty
+// string clears it.
+func (s *Store) SetURL(id, url string) error {
+	url = strings.TrimSpace(url)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.projects {
+		if s.projects[i].ID == id {
+			s.projects[i].URL = url
+			return s.persistProjectsLocked()
+		}
+	}
+	return errors.New("projects: unknown id")
+}
+
+// SetCommands replaces the saved commands for a project. Empty labels/cmds
+// are dropped silently so the UI can pass partial drafts. Each command gets a
+// fresh ID if missing.
+func (s *Store) SetCommands(id string, cmds []Command) error {
+	clean := make([]Command, 0, len(cmds))
+	for _, c := range cmds {
+		c.Label = strings.TrimSpace(c.Label)
+		c.Cmd = strings.TrimSpace(c.Cmd)
+		if c.Label == "" || c.Cmd == "" {
+			continue
+		}
+		if c.ID == "" {
+			c.ID = uuid.NewString()
+		}
+		clean = append(clean, c)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.projects {
+		if s.projects[i].ID == id {
+			s.projects[i].Commands = clean
 			return s.persistProjectsLocked()
 		}
 	}
