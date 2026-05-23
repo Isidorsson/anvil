@@ -96,6 +96,22 @@ class CanvasStore {
     tile.y = y;
   }
 
+  /** Batch-apply a layout result. Each entry overwrites one tile's x/y and
+   * optional width/height. Unknown ids are silently skipped so a layout
+   * computed against a stale snapshot still applies what it can. */
+  applyLayout(
+    updates: Array<{ id: TerminalId; x: number; y: number; width?: number; height?: number }>
+  ): void {
+    for (const u of updates) {
+      const tile = this.get(u.id);
+      if (!tile) continue;
+      tile.x = u.x;
+      tile.y = u.y;
+      if (u.width !== undefined) tile.width = u.width;
+      if (u.height !== undefined) tile.height = u.height;
+    }
+  }
+
   renameTerminal(id: TerminalId, name: string): void {
     const tile = this.get(id);
     if (!tile) return;
