@@ -1,16 +1,40 @@
 <script lang="ts">
   import { canvas } from '../state/canvasState.svelte';
-  import { Plus, TerminalSquare, Anvil, X, Trash2 } from '@lucide/svelte';
+  import { canvasOps } from '../canvas/canvasOps.svelte';
+  import { projectsStore } from '../state/projectsState.svelte';
+  import { Plus, TerminalSquare, Anvil, X, Trash2, ChevronDown, Check } from '@lucide/svelte';
+  import Tooltip from '../ui/Tooltip.svelte';
+  import type { ShellInfo } from '../ipc/wails';
 
   interface Props {
     onFocus: (id: string) => void;
-    onSpawn: () => void;
+    onSpawn: (shellId?: string) => void;
   }
 
   let { onFocus, onSpawn }: Props = $props();
 
+  let shells = $state<ShellInfo[]>([]);
+  let menuOpen = $state(false);
+  let menuEl: HTMLDivElement | null = $state(null);
+
+  $effect(() => {
+    void canvasOps.loadShells().then((s) => (shells = s));
+  });
+
+  // Click-outside close. Bound once while the menu is open so we are not
+  // listening globally when nothing is showing.
+  $effect(() => {
+    if (!menuOpen) return;
+    function onDocPointer(e: PointerEvent) {
+      if (!menuEl) return;
+      if (menuEl.contains(e.target as Node)) return;
+      menuOpen = false;
+    }
+    document.addEventListener('pointerdown', onDocPointer, true);
+    return () => document.removeEventListener('pointerdown', onDocPointer, true);
+  });
+
   function closeOne(id: string, e: MouseEvent) {
-    // Prevent the row's focus click from firing on the dying tile.
     e.stopPropagation();
     canvas.removeTerminal(id);
   }
@@ -18,6 +42,13 @@
   function closeAll() {
     canvas.removeAll();
   }
+
+  function spawnWith(shellId: string) {
+    menuOpen = false;
+    onSpawn(shellId);
+  }
+
+  const defaultShellId = $derived(projectsStore.settings.defaultShell ?? '');
 </script>
 
 <aside class="flex h-full w-60 shrink-0 flex-col border-r border-slate-800 bg-[#0a0e16]">
@@ -27,22 +58,71 @@
       Anvil
     </div>
     <div class="flex items-center gap-1">
-      <button
-        class="flex items-center rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
-        title="Close all terminals"
-        disabled={canvas.list.length === 0}
-        onclick={closeAll}
-      >
-        <Trash2 size={13} />
-      </button>
-      <button
-        class="flex items-center gap-1 rounded bg-slate-700/60 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-600"
-        title="Spawn terminal at viewport center"
-        onclick={onSpawn}
-      >
-        <Plus size={12} />
-        new
-      </button>
+      <Tooltip label="Close all terminals">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            class="flex items-center rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
+            disabled={canvas.list.length === 0}
+            onclick={closeAll}
+          >
+            <Trash2 size={13} />
+          </button>
+        {/snippet}
+      </Tooltip>
+
+      <div bind:this={menuEl} class="relative flex items-center">
+        <Tooltip label="Spawn terminal (default shell)">
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              class="flex items-center gap-1 rounded-l bg-slate-700/60 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-600"
+              onclick={() => onSpawn()}
+            >
+              <Plus size={12} />
+              new
+            </button>
+          {/snippet}
+        </Tooltip>
+        <Tooltip label="Pick shell">
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              class="flex items-center rounded-r border-l border-slate-800 bg-slate-700/60 px-1 py-0.5 text-slate-200 hover:bg-slate-600"
+              onclick={() => (menuOpen = !menuOpen)}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+            >
+              <ChevronDown size={12} />
+            </button>
+          {/snippet}
+        </Tooltip>
+
+        {#if menuOpen}
+          <div
+            role="menu"
+            class="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded border border-slate-700 bg-[#0d1117] py-1 text-xs shadow-xl"
+          >
+            {#if shells.length === 0}
+              <div class="px-3 py-1.5 text-slate-500">No shells detected.</div>
+            {:else}
+              {#each shells as s (s.id)}
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+                  onclick={() => spawnWith(s.id)}
+                >
+                  <span class="truncate">{s.label}</span>
+                  {#if s.id === defaultShellId}
+                    <Check size={11} class="shrink-0 text-emerald-400" />
+                  {/if}
+                </button>
+              {/each}
+            {/if}
+          </div>
+        {/if}
+      </div>
     </div>
   </header>
 
@@ -54,22 +134,29 @@
         class:border-transparent={canvas.selectedId !== tile.id}
       >
         <button
-          class="flex flex-1 items-center gap-2 px-3 py-1.5 text-left text-sm text-slate-300"
+          class="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-sm text-slate-300"
           onclick={() => onFocus(tile.id)}
         >
           <TerminalSquare size={14} class="shrink-0 text-slate-500" />
-          <span class="flex-1 truncate">{tile.name}</span>
-          <span class="ml-1 truncate text-[10px] text-slate-500">
-            {tile.shell.split(/[\\/]/).pop()}
-          </span>
+          <span class="min-w-0 flex-1 truncate">{tile.name}</span>
         </button>
-        <button
-          class="mr-1 flex items-center rounded p-1 text-slate-500 opacity-0 hover:bg-red-500/20 hover:text-red-300 group-hover:opacity-100"
-          title="Close terminal"
-          onclick={(e) => closeOne(tile.id, e)}
-        >
-          <X size={12} />
-        </button>
+        <!--
+          X stays in the layout always (no opacity-0) so the user can always
+          reach it without first hovering the row. Dim by default, brighten on
+          hover. shrink-0 + reserved width keeps it clear of the truncated
+          name above.
+        -->
+        <Tooltip label="Close terminal">
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              class="mr-1 flex shrink-0 items-center rounded p-1 text-slate-600 hover:bg-red-500/20 hover:text-red-300 group-hover:text-slate-300"
+              onclick={(e) => closeOne(tile.id, e)}
+            >
+              <X size={12} />
+            </button>
+          {/snippet}
+        </Tooltip>
       </li>
     {/each}
     {#if canvas.list.length === 0}

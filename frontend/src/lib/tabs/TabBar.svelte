@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tabs, type TabKind } from '../state/tabsState.svelte';
   import { Anvil, Plus, X, FolderKanban, LayoutGrid, Settings } from '@lucide/svelte';
+  import Tooltip from '../ui/Tooltip.svelte';
 
   // Map each kind to its glyph so the bar reads at a glance.
   const ICONS = {
@@ -82,27 +83,35 @@
     >
       <Icon size={12} class="shrink-0" />
       <span class="select-none">{tab.title}</span>
-      <button
-        class="ml-1 flex items-center rounded p-0.5 opacity-0 hover:bg-red-500/20 hover:text-red-300 group-hover:opacity-100"
-        title="Close tab"
-        onclick={(e) => {
-          e.stopPropagation();
-          tabs.close(tab.id);
-        }}
-      >
-        <X size={10} />
-      </button>
+      <Tooltip label="Close tab">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            class="ml-1 flex items-center rounded p-0.5 opacity-0 hover:bg-red-500/20 hover:text-red-300 group-hover:opacity-100"
+            onclick={(e) => {
+              e.stopPropagation();
+              tabs.close(tab.id);
+            }}
+          >
+            <X size={10} />
+          </button>
+        {/snippet}
+      </Tooltip>
     </div>
   {/each}
 
   <div class="relative ml-1">
-    <button
-      class="flex h-7 w-7 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-      title="Open tab"
-      onclick={() => (menuOpen = !menuOpen)}
-    >
-      <Plus size={14} />
-    </button>
+    <Tooltip label="Open tab">
+      {#snippet trigger(props)}
+        <button
+          {...props}
+          class="flex h-7 w-7 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          onclick={() => (menuOpen = !menuOpen)}
+        >
+          <Plus size={14} />
+        </button>
+      {/snippet}
+    </Tooltip>
     {#if menuOpen}
       {@const closed = tabs.closedSingletons()}
       <div
