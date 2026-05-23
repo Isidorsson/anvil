@@ -24,8 +24,14 @@ func main() {
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 11, G: 15, B: 23, A: 1},
-		OnStartup:        api.Startup,
-		OnShutdown:       api.Shutdown,
+		DragAndDrop: &options.DragAndDrop{
+			EnableFileDrop:     true,
+			DisableWebViewDrop: true,
+			CSSDropProperty:    "--wails-drop-target",
+			CSSDropValue:       "drop",
+		},
+		OnStartup:  api.Startup,
+		OnShutdown: api.Shutdown,
 		Bind: []interface{}{
 			api,
 		},
