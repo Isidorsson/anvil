@@ -33,6 +33,7 @@ func DetectShells() []ShellInfo {
 		add("powershell", "Windows PowerShell", "powershell.exe")
 		add("cmd", "Command Prompt", "cmd.exe")
 		add("bash", "Git Bash", "bash.exe")
+		add("nu", "Nushell", "nu.exe")
 		if _, err := exec.LookPath("wsl.exe"); err == nil {
 			out = append(out, ShellInfo{
 				ID: "wsl", Label: "WSL (default)", Path: "wsl.exe", Args: nil,
@@ -42,16 +43,32 @@ func DetectShells() []ShellInfo {
 		add("zsh", "zsh", "zsh")
 		add("bash", "bash", "bash")
 		add("fish", "fish", "fish")
+		add("nu", "Nushell", "nu")
 		add("pwsh", "PowerShell 7+", "pwsh")
 	default:
 		add("bash", "bash", "bash")
 		add("zsh", "zsh", "zsh")
 		add("fish", "fish", "fish")
+		add("nu", "Nushell", "nu")
 		add("sh", "sh", "sh")
 		add("pwsh", "PowerShell 7+", "pwsh")
 	}
 
 	return out
+}
+
+// FindShell returns the ShellInfo matching id from the current detection.
+// Returns (zero, false) when id is empty or no detected shell matches.
+func FindShell(id string) (ShellInfo, bool) {
+	if id == "" {
+		return ShellInfo{}, false
+	}
+	for _, s := range DetectShells() {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return ShellInfo{}, false
 }
 
 // DefaultShell returns the first shell from DetectShells, or a hard-coded
