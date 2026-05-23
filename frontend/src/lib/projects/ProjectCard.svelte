@@ -1,138 +1,380 @@
 <script lang="ts">
-  import { Code2, FolderOpen, TerminalSquare, Trash2, Pencil, Check, X } from '@lucide/svelte';
-  import { openInEditor, revealInExplorer, type Project } from '../ipc/wails';
+  import {
+    Code2,
+    FolderOpen,
+    TerminalSquare,
+    Trash2,
+    Pencil,
+    Check,
+    X,
+    Copy,
+    Globe,
+    SlidersHorizontal,
+    Play,
+    GripVertical,
+    Terminal
+  } from '@lucide/svelte';
+  import { openInEditor, revealInExplorer, openProjectURL, type Project } from '../ipc/wails';
   import { projectsStore } from '../state/projectsState.svelte';
   import { canvasOps } from '../canvas/canvasOps.svelte';
+  import Tooltip from '../ui/Tooltip.svelte';
+  import { toast } from '../ui/toast';
+  import EditProjectDialog from './EditProjectDialog.svelte';
 
   interface Props {
     project: Project;
+    dragging?: boolean;
+    dropEdge?: 'before' | 'after' | null;
+    onDragStart?: (e: DragEvent) => void;
+    onDragOver?: (e: DragEvent) => void;
+    onDragLeave?: (e: DragEvent) => void;
+    onDrop?: (e: DragEvent) => void;
+    onDragEnd?: (e: DragEvent) => void;
   }
 
-  let { project }: Props = $props();
+  let {
+    project,
+    dragging = false,
+    dropEdge = null,
+    onDragStart,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+    onDragEnd
+  }: Props = $props();
 
-  let editing = $state(false);
+  let editingName = $state(false);
   let draftName = $state('');
-  let busyEditor = $state(false);
-  let busyTerm = $state(false);
+  let editDialogOpen = $state(false);
+  let copied = $state(false);
+  let busy = $state<string | null>(null);
+  let dragArmed = $state(false);
 
-  function startEdit() {
+  // The first saved command is treated as the "primary" — surfaced in the
+  // featured bar with one-tap run. Falls back to a hint when none is set.
+  const primaryCommand = $derived(project.commands?.[0] ?? null);
+
+  function startRename() {
     draftName = project.name;
-    editing = true;
+    editingName = true;
   }
 
-  async function saveEdit() {
+  async function saveRename() {
     const next = draftName.trim();
-    editing = false;
+    editingName = false;
     if (!next || next === project.name) return;
     await projectsStore.rename(project.id, next);
+    if (!projectsStore.error) toast.success('Renamed', next);
   }
 
-  async function doOpenEditor() {
-    busyEditor = true;
+  async function runAction(key: string, fn: () => Promise<void>, errLabel: string) {
+    busy = key;
     try {
-      await openInEditor(project.id);
+      await fn();
     } catch (err) {
-      // Surface to global store error so the user gets a clear message.
-      projectsStore.error = err instanceof Error ? err.message : String(err);
+      const msg = err instanceof Error ? err.message : String(err);
+      projectsStore.error = msg;
+      toast.error(errLabel, msg);
     } finally {
-      busyEditor = false;
+      busy = null;
     }
   }
 
-  async function doOpenTerminal() {
-    busyTerm = true;
-    try {
-      await canvasOps.openTerminalInCwd(project.path);
-    } finally {
-      busyTerm = false;
-    }
+  function doOpenEditor() {
+    return runAction('editor', () => openInEditor(project.id), 'Could not open editor');
   }
-
-  async function doReveal() {
+  function doOpenTerminal() {
+    return runAction(
+      'terminal',
+      () => canvasOps.openTerminalInCwd(project.path),
+      'Could not open terminal'
+    );
+  }
+  function doReveal() {
+    return runAction('reveal', () => revealInExplorer(project.id), 'Could not reveal folder');
+  }
+  function doOpenURL() {
+    return runAction('url', () => openProjectURL(project.id), 'Could not open URL');
+  }
+  async function doCopy() {
     try {
-      await revealInExplorer(project.id);
+      await navigator.clipboard.writeText(project.path);
+      copied = true;
+      toast.success('Path copied');
+      setTimeout(() => (copied = false), 1200);
     } catch (err) {
-      projectsStore.error = err instanceof Error ? err.message : String(err);
+      toast.error('Copy failed', err instanceof Error ? err.message : String(err));
     }
   }
-
+  function runCommand(label: string, cmd: string) {
+    toast.info(`Running ${label}`, cmd);
+    return runAction(
+      `cmd:${cmd}`,
+      () => canvasOps.openTerminalWithCommand(project.path, cmd),
+      `Could not run ${label}`
+    );
+  }
   async function doRemove() {
-    // No confirm dialog — Remove only forgets the entry; the directory stays.
+    const name = project.name;
     await projectsStore.remove(project.id);
+    if (!projectsStore.error) toast.success('Removed', name);
+  }
+
+  function handleDragStart(e: DragEvent) {
+    if (!dragArmed) {
+      e.preventDefault();
+      return;
+    }
+    onDragStart?.(e);
+  }
+  function handleDragEnd(e: DragEvent) {
+    dragArmed = false;
+    onDragEnd?.(e);
   }
 </script>
 
 <div
-  class="group flex flex-col rounded-lg border border-slate-800 bg-[#0d1117] p-4 transition hover:border-slate-700"
+  role="listitem"
+  aria-label={project.name}
+  class="group relative flex flex-col gap-2 rounded-xl border border-slate-700/60 bg-[#0d1117] p-3 transition hover:border-slate-600"
+  class:opacity-40={dragging}
+  class:before:absolute={dropEdge}
+  class:before:-left-1.5={dropEdge === 'before'}
+  class:before:-right-1.5={dropEdge === 'after'}
+  class:before:top-0={dropEdge}
+  class:before:bottom-0={dropEdge}
+  class:before:w-0.5={dropEdge}
+  class:before:rounded={dropEdge}
+  class:before:bg-blue-500={dropEdge}
+  draggable={dragArmed}
+  ondragstart={handleDragStart}
+  ondragover={(e) => onDragOver?.(e)}
+  ondragleave={(e) => onDragLeave?.(e)}
+  ondrop={(e) => onDrop?.(e)}
+  ondragend={handleDragEnd}
 >
-  <div class="mb-2 flex items-start justify-between gap-2">
-    {#if editing}
+  <!-- title row: grip + name + 3 header actions -->
+  <div class="flex items-center gap-1.5">
+    <Tooltip label="Drag to reorder">
+      {#snippet trigger(props)}
+        <button
+          {...props}
+          type="button"
+          aria-label="Drag to reorder"
+          class="-ml-1 cursor-grab touch-none rounded p-0.5 text-slate-600 opacity-0 transition hover:bg-slate-800 hover:text-slate-300 group-hover:opacity-100 active:cursor-grabbing"
+          onmousedown={() => (dragArmed = true)}
+          onmouseup={() => (dragArmed = false)}
+          onmouseleave={() => (dragArmed = false)}
+        >
+          <GripVertical size={12} />
+        </button>
+      {/snippet}
+    </Tooltip>
+
+    {#if editingName}
       <input
         type="text"
         bind:value={draftName}
-        class="flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+        class="flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-xs text-slate-100 focus:border-blue-500 focus:outline-none"
         onkeydown={(e) => {
-          if (e.key === 'Enter') saveEdit();
-          if (e.key === 'Escape') (editing = false);
+          if (e.key === 'Enter') saveRename();
+          if (e.key === 'Escape') (editingName = false);
         }}
       />
-      <button class="rounded p-1 text-emerald-400 hover:bg-slate-800" onclick={saveEdit} title="Save">
-        <Check size={14} />
+      <button class="rounded p-0.5 text-emerald-400 hover:bg-slate-800" onclick={saveRename}>
+        <Check size={12} />
       </button>
-      <button class="rounded p-1 text-slate-500 hover:bg-slate-800" onclick={() => (editing = false)} title="Cancel">
-        <X size={14} />
+      <button class="rounded p-0.5 text-slate-500 hover:bg-slate-800" onclick={() => (editingName = false)}>
+        <X size={12} />
       </button>
     {:else}
-      <h3 class="truncate text-sm font-semibold text-slate-100" title={project.name}>{project.name}</h3>
-      <div class="flex shrink-0 gap-1 opacity-0 transition group-hover:opacity-100">
-        <button
-          class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-          onclick={startEdit}
-          title="Rename"
-        >
-          <Pencil size={12} />
-        </button>
-        <button
-          class="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
-          onclick={doRemove}
-          title="Remove from list"
-        >
-          <Trash2 size={12} />
-        </button>
+      <h3 class="flex-1 truncate text-sm font-semibold text-slate-100" title={project.path}>
+        {project.name}
+      </h3>
+      <div class="flex shrink-0 items-center gap-0.5 opacity-60 transition group-hover:opacity-100">
+        <Tooltip label="URL + commands">
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              onclick={() => (editDialogOpen = true)}
+            >
+              <SlidersHorizontal size={12} />
+            </button>
+          {/snippet}
+        </Tooltip>
+        <Tooltip label="Rename">
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              onclick={startRename}
+            >
+              <Pencil size={12} />
+            </button>
+          {/snippet}
+        </Tooltip>
+        <Tooltip label="Remove from list">
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              class="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+              onclick={doRemove}
+            >
+              <Trash2 size={12} />
+            </button>
+          {/snippet}
+        </Tooltip>
       </div>
     {/if}
   </div>
 
-  <p class="mb-4 truncate font-mono text-[11px] text-slate-500" title={project.path}>
-    {project.path}
-  </p>
+  <!-- featured command bar -->
+  <div
+    class="flex items-center gap-2 rounded-lg border border-slate-700/70 bg-[#070a10] px-2.5 py-1.5"
+  >
+    {#if primaryCommand}
+      <Terminal size={11} class="shrink-0 text-emerald-400/70" />
+      <button
+        class="flex-1 truncate text-left font-mono text-[11px] text-slate-300 hover:text-emerald-200 disabled:opacity-40"
+        title={primaryCommand.cmd}
+        onclick={() => runCommand(primaryCommand.label, primaryCommand.cmd)}
+        disabled={busy === `cmd:${primaryCommand.cmd}`}
+      >
+        <span class="text-slate-600">$</span>
+        {primaryCommand.label}
+      </button>
+      <Tooltip label="Run">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            class="rounded p-1 text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-40"
+            onclick={() => runCommand(primaryCommand.label, primaryCommand.cmd)}
+            disabled={busy === `cmd:${primaryCommand.cmd}`}
+          >
+            <Play size={11} />
+          </button>
+        {/snippet}
+      </Tooltip>
+      <Tooltip label="Edit commands">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            onclick={() => (editDialogOpen = true)}
+          >
+            <Pencil size={11} />
+          </button>
+        {/snippet}
+      </Tooltip>
+    {:else}
+      <Terminal size={11} class="shrink-0 text-slate-600" />
+      <button
+        class="flex-1 truncate text-left font-mono text-[11px] text-slate-600 hover:text-slate-400"
+        onclick={() => (editDialogOpen = true)}
+      >
+        <span class="text-slate-700">$</span> add a command…
+      </button>
+      <button
+        class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+        onclick={() => (editDialogOpen = true)}
+        aria-label="Add command"
+      >
+        <Pencil size={11} />
+      </button>
+    {/if}
+  </div>
 
-  <div class="mt-auto grid grid-cols-3 gap-1.5">
-    <button
-      class="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800/70 px-2 py-1.5 text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-40"
-      onclick={doOpenEditor}
-      disabled={busyEditor}
-      title="Open in configured editor"
-    >
-      <Code2 size={12} />
-      <span class="truncate">Editor</span>
-    </button>
-    <button
-      class="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800/70 px-2 py-1.5 text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-40"
-      onclick={doOpenTerminal}
-      disabled={busyTerm}
-      title="Spawn terminal at this directory"
-    >
-      <TerminalSquare size={12} />
-      <span class="truncate">Terminal</span>
-    </button>
-    <button
-      class="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800/70 px-2 py-1.5 text-xs text-slate-100 hover:bg-slate-700"
-      onclick={doReveal}
-      title="Reveal in file manager"
-    >
-      <FolderOpen size={12} />
-      <span class="truncate">Reveal</span>
-    </button>
+  <!-- icon action row -->
+  <div class="flex items-center gap-1.5">
+    <Tooltip label="Open in editor">
+      {#snippet trigger(props)}
+        <button
+          {...props}
+          class="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/70 bg-slate-800/40 text-slate-300 hover:border-blue-500/50 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-40"
+          onclick={doOpenEditor}
+          disabled={busy === 'editor'}
+        >
+          <Code2 size={13} />
+        </button>
+      {/snippet}
+    </Tooltip>
+    <Tooltip label="Terminal in this folder">
+      {#snippet trigger(props)}
+        <button
+          {...props}
+          class="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/70 bg-slate-800/40 text-slate-300 hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-200 disabled:opacity-40"
+          onclick={doOpenTerminal}
+          disabled={busy === 'terminal'}
+        >
+          <TerminalSquare size={13} />
+        </button>
+      {/snippet}
+    </Tooltip>
+    <Tooltip label="Reveal in file manager">
+      {#snippet trigger(props)}
+        <button
+          {...props}
+          class="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/70 bg-slate-800/40 text-slate-300 hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-200"
+          onclick={doReveal}
+        >
+          <FolderOpen size={13} />
+        </button>
+      {/snippet}
+    </Tooltip>
+    <Tooltip label={copied ? 'Copied' : 'Copy path'}>
+      {#snippet trigger(props)}
+        <button
+          {...props}
+          class="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/70 bg-slate-800/40 text-slate-300 hover:border-slate-500 hover:bg-slate-700 hover:text-slate-100"
+          onclick={doCopy}
+        >
+          {#if copied}
+            <Check size={13} class="text-emerald-400" />
+          {:else}
+            <Copy size={13} />
+          {/if}
+        </button>
+      {/snippet}
+    </Tooltip>
+    {#if project.url}
+      <Tooltip label="Open {project.url}">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            class="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/70 bg-slate-800/40 text-slate-300 hover:border-sky-500/50 hover:bg-sky-500/10 hover:text-sky-200 disabled:opacity-40"
+            onclick={doOpenURL}
+            disabled={busy === 'url'}
+          >
+            <Globe size={13} />
+          </button>
+        {/snippet}
+      </Tooltip>
+    {/if}
+
+    <!-- secondary saved-command chips (skip the primary, already in featured bar) -->
+    {#if project.commands && project.commands.length > 1}
+      <div class="ml-auto flex items-center gap-1">
+        {#each project.commands.slice(1) as cmd (cmd.id)}
+          <Tooltip label="{cmd.label} — {cmd.cmd}">
+            {#snippet trigger(props)}
+              <button
+                {...props}
+                class="flex h-7 items-center gap-1 rounded-md border border-slate-700/70 bg-slate-800/40 px-1.5 text-[10px] text-slate-300 hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-200 disabled:opacity-40"
+                onclick={() => runCommand(cmd.label, cmd.cmd)}
+                disabled={busy === `cmd:${cmd.cmd}`}
+              >
+                <Play size={9} />
+                {cmd.label}
+              </button>
+            {/snippet}
+          </Tooltip>
+        {/each}
+      </div>
+    {/if}
   </div>
 </div>
+
+{#if editDialogOpen}
+  <EditProjectDialog {project} onClose={() => (editDialogOpen = false)} />
+{/if}

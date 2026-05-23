@@ -2,6 +2,8 @@
   import { pickDirectory } from '../ipc/wails';
   import { projectsStore } from '../state/projectsState.svelte';
   import { FolderOpen, X } from '@lucide/svelte';
+  import Tooltip from '../ui/Tooltip.svelte';
+  import { toast } from '../ui/toast';
 
   interface Props {
     onClose: () => void;
@@ -38,9 +40,11 @@
     const created = await projectsStore.add(name, path);
     working = false;
     if (created) {
+      toast.success('Project added', created.name);
       onClose();
     } else {
       localError = projectsStore.error;
+      if (localError) toast.error('Could not add project', localError);
     }
   }
 
@@ -60,14 +64,18 @@
   >
     <div class="mb-3 flex items-center justify-between">
       <h2 class="text-sm font-semibold text-slate-100">Add project</h2>
-      <button
-        type="button"
-        class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
-        onclick={onClose}
-        title="Close"
-      >
-        <X size={14} />
-      </button>
+      <Tooltip label="Close">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            type="button"
+            class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+            onclick={onClose}
+          >
+            <X size={14} />
+          </button>
+        {/snippet}
+      </Tooltip>
     </div>
 
     <label class="mb-2 block text-xs text-slate-400">
