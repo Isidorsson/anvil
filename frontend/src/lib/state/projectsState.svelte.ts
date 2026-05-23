@@ -7,15 +7,19 @@ import {
   addProject,
   removeProject,
   renameProject,
+  reorderProjects,
   getSettings,
   updateSettings,
+  setProjectURL,
+  setProjectCommands,
   type Project,
+  type ProjectCommand,
   type Settings
 } from '../ipc/wails';
 
 class ProjectsStore {
   projects = $state<Project[]>([]);
-  settings = $state<Settings>({ editorCommand: 'code' });
+  settings = $state<Settings>({ editorCommand: 'code', defaultShell: '' });
   loaded = $state(false);
   /** Last load/save error, surfaced inline in the Projects/Settings UI. */
   error = $state<string | null>(null);
@@ -24,7 +28,7 @@ class ProjectsStore {
     try {
       const [p, s] = await Promise.all([listProjects(), getSettings()]);
       this.projects = p ?? [];
-      this.settings = s ?? { editorCommand: 'code' };
+      this.settings = s ?? { editorCommand: 'code', defaultShell: '' };
       this.error = null;
     } catch (err) {
       // Bindings missing on cold start — surface a friendly note and let the
@@ -47,6 +51,36 @@ class ProjectsStore {
     }
   }
 
+  /** Add many paths sequentially (drag-drop). Returns counts so the UI can
+   * surface "added N, skipped M". Errors are collapsed into a single banner
+   * with the first failure message + total skip count. */
+  async addMany(
+    paths: string[]
+  ): Promise<{ added: number; skipped: number; firstError: string | null }> {
+    let added = 0;
+    let skipped = 0;
+    let firstError: string | null = null;
+    for (const path of paths) {
+      try {
+        const p = await addProject('', path);
+        this.projects = [...this.projects, p];
+        added++;
+      } catch (err) {
+        skipped++;
+        if (!firstError) firstError = err instanceof Error ? err.message : String(err);
+      }
+    }
+    if (firstError && skipped > 0) {
+      this.error =
+        skipped === 1
+          ? firstError
+          : `${firstError} (and ${skipped - 1} more skipped)`;
+    } else if (added > 0) {
+      this.error = null;
+    }
+    return { added, skipped, firstError };
+  }
+
   async remove(id: string): Promise<void> {
     try {
       await removeProject(id);
@@ -61,6 +95,53 @@ class ProjectsStore {
       await renameProject(id, name);
       const p = this.projects.find((x) => x.id === id);
       if (p) p.name = name;
+    } catch (err) {
+      this.error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  /** Reorder the project list. Optimistic: applies locally first, then
+   * persists. On failure, the snapshot is restored and the error surfaced. */
+  async reorder(ids: string[]): Promise<void> {
+    const prev = this.projects;
+    const byID = new Map(prev.map((p) => [p.id, p] as const));
+    const next: Project[] = [];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      const p = byID.get(id);
+      if (p && !seen.has(id)) {
+        next.push(p);
+        seen.add(id);
+      }
+    }
+    for (const p of prev) if (!seen.has(p.id)) next.push(p);
+    this.projects = next;
+    try {
+      await reorderProjects(next.map((p) => p.id));
+      this.error = null;
+    } catch (err) {
+      this.projects = prev;
+      this.error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async setURL(id: string, url: string): Promise<void> {
+    try {
+      await setProjectURL(id, url);
+      const p = this.projects.find((x) => x.id === id);
+      if (p) p.url = url;
+      this.error = null;
+    } catch (err) {
+      this.error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async setCommands(id: string, cmds: ProjectCommand[]): Promise<void> {
+    try {
+      await setProjectCommands(id, cmds);
+      const p = this.projects.find((x) => x.id === id);
+      if (p) p.commands = cmds;
+      this.error = null;
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
     }
