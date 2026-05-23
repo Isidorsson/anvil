@@ -4,6 +4,17 @@
 // (minimap + zoom-out controls); xterm.js text renders blurry at non-1 zoom
 // (xterm bug #2488), but legibility at low zoom isn't the goal — layout is.
 // Tiles snap crisp again at zoom = 1.
+//
+// CanvasStore is instantiable: every canvas tab (the generic "Canvas" tab and
+// each per-project canvas tab) owns its own store. `getCanvasStore(id)` is a
+// module-level registry so cross-tab callers (e.g. ProjectCard spawning into a
+// project's canvas) can reach a specific canvas without going through a Svelte
+// component tree. Inside the canvas subtree, children read the active store
+// via Svelte context (`getCanvasContext`), avoiding prop drilling through
+// Canvas → world layer → TerminalTile.
+
+import { getContext, setContext } from 'svelte';
+import { killTerminal } from '../ipc/wails';
 
 export type TerminalId = string;
 
@@ -38,7 +49,10 @@ function clampZoom(z: number): number {
   return z;
 }
 
-class CanvasStore {
+export class CanvasStore {
+  /** Stable identifier for this canvas. Tab IDs use the same value. */
+  readonly id: string;
+
   viewport = $state<Viewport>({ x: 0, y: 0, zoom: 1 });
   // Array, not Map — Svelte 5 deep-proxies arrays + plain objects so mutating
   // `tile.x` during a drag triggers a re-render of that one tile's style.
@@ -46,8 +60,17 @@ class CanvasStore {
   // deep mutations (the hot path during drag) silently no-op.
   terminals = $state<TerminalTileState[]>([]);
   selectedId = $state<TerminalId | null>(null);
+  /** Current size of the rendered canvas viewport in CSS pixels. Updated by
+   * CanvasTab's ResizeObserver. Used as the default screen-space anchor for
+   * fitAll/setZoom/centerOn so callers don't have to pipe it through. */
+  viewWidth = $state(0);
+  viewHeight = $state(0);
   /** Monotonic counter for z-index assignment. */
   private zCounter = 0;
+
+  constructor(id: string) {
+    this.id = id;
+  }
 
   /** Allocates the next z-index. Use when adding a new tile. */
   nextZ(): number {
@@ -72,21 +95,28 @@ class CanvasStore {
   }
 
   addTerminal(tile: TerminalTileState): void {
-    this.terminals.push(tile);
+    // Reassign instead of push: a new array reference guarantees that any
+    // {#each canvas.list as ...} block reconciles cleanly. In-place mutation
+    // of a $state-proxied array occasionally fails to re-render keyed each
+    // blocks when the getter returns the same proxy reference each time.
+    this.terminals = [...this.terminals, tile];
   }
 
   removeTerminal(id: TerminalId): void {
-    const idx = this.terminals.findIndex((t) => t.id === id);
-    if (idx < 0) return;
-    this.terminals.splice(idx, 1);
+    if (!this.terminals.some((t) => t.id === id)) return;
+    // Filter-reassign — see addTerminal comment.
+    this.terminals = this.terminals.filter((t) => t.id !== id);
     if (this.selectedId === id) this.selectedId = null;
   }
 
   /** Clear every terminal. Components unmount and their cleanup kills the
-   * backing PTY, so we do not need to fire kill IPCs ourselves. */
+   * backing PTY, but we also fire an explicit kill for every id as a safety
+   * net so PTYs cannot leak if a child component fails to unmount cleanly. */
   removeAll(): void {
-    this.terminals.splice(0, this.terminals.length);
+    const ids = this.terminals.map((t) => t.id);
+    this.terminals = [];
     this.selectedId = null;
+    for (const id of ids) void killTerminal(id);
   }
 
   moveTerminal(id: TerminalId, x: number, y: number): void {
@@ -142,31 +172,31 @@ class CanvasStore {
   }
 
   /** Center the viewport on a terminal at the current zoom. */
-  centerOn(id: TerminalId, viewWidth: number, viewHeight: number): void {
+  centerOn(id: TerminalId): void {
     const tile = this.get(id);
     if (!tile) return;
     const z = this.viewport.zoom;
-    this.viewport.x = viewWidth / 2 - (tile.x + tile.width / 2) * z;
-    this.viewport.y = viewHeight / 2 - (tile.y + tile.height / 2) * z;
+    this.viewport.x = this.viewWidth / 2 - (tile.x + tile.width / 2) * z;
+    this.viewport.y = this.viewHeight / 2 - (tile.y + tile.height / 2) * z;
     this.selectedId = id;
   }
 
   /** Center the viewport on a world point at the current zoom. */
-  centerOnPoint(worldX: number, worldY: number, viewWidth: number, viewHeight: number): void {
+  centerOnPoint(worldX: number, worldY: number): void {
     const z = this.viewport.zoom;
-    this.viewport.x = viewWidth / 2 - worldX * z;
-    this.viewport.y = viewHeight / 2 - worldY * z;
+    this.viewport.x = this.viewWidth / 2 - worldX * z;
+    this.viewport.y = this.viewHeight / 2 - worldY * z;
   }
 
   /** Set zoom directly, anchored on the viewport center so the visible scene
    * does not jump away from the user. */
-  setZoom(newZoom: number, viewWidth: number, viewHeight: number): void {
-    this.zoomAt(viewWidth / 2, viewHeight / 2, clampZoom(newZoom) - this.viewport.zoom);
+  setZoom(newZoom: number): void {
+    this.zoomAt(this.viewWidth / 2, this.viewHeight / 2, clampZoom(newZoom) - this.viewport.zoom);
   }
 
   /** Step zoom by a delta, anchored at viewport center. */
-  zoomBy(delta: number, viewWidth: number, viewHeight: number): void {
-    this.zoomAt(viewWidth / 2, viewHeight / 2, delta);
+  zoomBy(delta: number): void {
+    this.zoomAt(this.viewWidth / 2, this.viewHeight / 2, delta);
   }
 
   /** Reset to identity viewport. */
@@ -190,18 +220,18 @@ class CanvasStore {
   }
 
   /** Fit every tile inside the viewport with padding (screen-space px). */
-  fitAll(viewWidth: number, viewHeight: number, padding = 80): void {
+  fitAll(padding = 80): void {
     const b = this.worldBounds();
     if (!b || b.width === 0 || b.height === 0) {
       this.resetView();
       return;
     }
-    const zx = (viewWidth - padding * 2) / b.width;
-    const zy = (viewHeight - padding * 2) / b.height;
+    const zx = (this.viewWidth - padding * 2) / b.width;
+    const zy = (this.viewHeight - padding * 2) / b.height;
     const z = clampZoom(Math.min(zx, zy));
     this.viewport.zoom = z;
-    this.viewport.x = viewWidth / 2 - (b.x + b.width / 2) * z;
-    this.viewport.y = viewHeight / 2 - (b.y + b.height / 2) * z;
+    this.viewport.x = this.viewWidth / 2 - (b.x + b.width / 2) * z;
+    this.viewport.y = this.viewHeight / 2 - (b.y + b.height / 2) * z;
   }
 
   /** Screen-space pixel position for a world-space point at current zoom. */
@@ -221,4 +251,54 @@ class CanvasStore {
   }
 }
 
-export const canvas = new CanvasStore();
+// Module-level registry. Stores outlive the components that render them — the
+// pane for a tab can unmount on tab close, but the PTYs survive until the
+// store is explicitly cleared. ProjectCard reaches a store across tabs via
+// `getCanvasStore`, while components rendered inside a canvas pane prefer the
+// context-based lookup below.
+const stores = new Map<string, CanvasStore>();
+
+/** Generic canvas tab id — the one in the default tabs bar. */
+export const DEFAULT_CANVAS_ID = 'canvas';
+
+/** Build the canvas tab/store id for a given project. */
+export function projectCanvasId(projectId: string): string {
+  return `canvas:${projectId}`;
+}
+
+/** Fetch (or lazily create) the store for a canvas id. */
+export function getCanvasStore(id: string): CanvasStore {
+  let s = stores.get(id);
+  if (!s) {
+    s = new CanvasStore(id);
+    stores.set(id, s);
+  }
+  return s;
+}
+
+/** Tear down a canvas: kill every PTY, drop the store from the registry.
+ * Called when a canvas tab closes — closing a tab should not leave processes
+ * running invisibly in the background. */
+export function disposeCanvasStore(id: string): void {
+  const s = stores.get(id);
+  if (!s) return;
+  s.removeAll();
+  stores.delete(id);
+}
+
+// Svelte context plumbing. CanvasTab calls setCanvasContext on mount; every
+// child anywhere below (Canvas, Sidebar, TerminalTile, Minimap, CanvasControls)
+// reads via getCanvasContext.
+const CANVAS_CONTEXT_KEY = Symbol('anvil:canvas-store');
+
+export function setCanvasContext(store: CanvasStore): void {
+  setContext(CANVAS_CONTEXT_KEY, store);
+}
+
+export function getCanvasContext(): CanvasStore {
+  const s = getContext<CanvasStore | undefined>(CANVAS_CONTEXT_KEY);
+  if (!s) {
+    throw new Error('canvas context missing — component must be rendered inside CanvasTab');
+  }
+  return s;
+}

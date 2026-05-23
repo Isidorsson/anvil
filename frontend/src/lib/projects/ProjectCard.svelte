@@ -18,7 +18,7 @@
   } from '@lucide/svelte';
   import { openInEditor, revealInExplorer, openProjectURL, type Project } from '../ipc/wails';
   import { projectsStore } from '../state/projectsState.svelte';
-  import { canvasOps } from '../canvas/canvasOps.svelte';
+  import { openTerminalForProject, runCommandForProject } from '../canvas/canvasOps.svelte';
   import Tooltip from '../ui/Tooltip.svelte';
   import { toast } from '../ui/toast';
   import EditProjectDialog from './EditProjectDialog.svelte';
@@ -97,7 +97,7 @@
     void projectsStore.setActiveProject(project.id);
     return runAction(
       'terminal',
-      () => canvasOps.openTerminalInCwd(project.path),
+      () => openTerminalForProject(project),
       'Could not open terminal'
     );
   }
@@ -122,7 +122,7 @@
     toast.info(`Running ${label}`, cmd);
     return runAction(
       `cmd:${cmd}`,
-      () => canvasOps.openTerminalWithCommand(project.path, cmd),
+      () => runCommandForProject(project, cmd),
       `Could not run ${label}`
     );
   }

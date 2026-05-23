@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { canvas } from '../state/canvasState.svelte';
-  import { canvasOps } from '../canvas/canvasOps.svelte';
+  import { getCanvasContext } from '../state/canvasState.svelte';
+  import { loadShells } from '../canvas/canvasOps.svelte';
   import { projectsStore } from '../state/projectsState.svelte';
+
+  const canvas = getCanvasContext();
   import { Plus, TerminalSquare, Anvil, X, Trash2, ChevronDown, Check, Pin } from '@lucide/svelte';
   import Tooltip from '../ui/Tooltip.svelte';
   import type { ShellInfo } from '../ipc/wails';
@@ -18,7 +20,7 @@
   let menuEl: HTMLDivElement | null = $state(null);
 
   $effect(() => {
-    void canvasOps.loadShells().then((s) => (shells = s));
+    void loadShells().then((s) => (shells = s));
   });
 
   // Click-outside close. Bound once while the menu is open so we are not

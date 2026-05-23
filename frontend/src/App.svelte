@@ -55,11 +55,25 @@
     window.addEventListener('dragenter', onEnter);
     window.addEventListener('dragleave', onLeave);
     window.addEventListener('drop', onDrop);
+
+    // Ctrl/Cmd + Shift + T = reopen last closed tab. Matches browser muscle
+    // memory. xterm doesn't consume this combo, so the bubble reaches us
+    // even when a terminal is focused.
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        const opened = tabs.reopenLastClosed();
+        if (!opened) toast.info('No recently closed tabs');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
     return () => {
       unsub();
       window.removeEventListener('dragenter', onEnter);
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('drop', onDrop);
+      window.removeEventListener('keydown', onKeyDown);
     };
   });
 </script>
@@ -93,7 +107,7 @@
         {#if tab.kind === 'projects'}
           <ProjectsView />
         {:else if tab.kind === 'canvas'}
-          <CanvasTab />
+          <CanvasTab canvasId={tab.id} />
         {:else if tab.kind === 'settings'}
           <SettingsView />
         {/if}

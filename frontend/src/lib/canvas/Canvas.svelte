@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { canvas } from '../state/canvasState.svelte';
+  import { getCanvasContext } from '../state/canvasState.svelte';
   import type { Snippet } from 'svelte';
+
+  const canvas = getCanvasContext();
 
   interface Props {
     /** Rendered inside the world-space transformed layer. Place terminal tiles here. */

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { canvas } from '../state/canvasState.svelte';
-  import { canvasOps } from './canvasOps.svelte';
+  import { getCanvasContext } from '../state/canvasState.svelte';
+
+  const canvas = getCanvasContext();
 
   interface Props {
     /** Outer minimap size in CSS pixels. */
@@ -58,8 +59,8 @@
     const z = canvas.viewport.zoom;
     const wx = -canvas.viewport.x / z;
     const wy = -canvas.viewport.y / z;
-    const ww = canvasOps.viewWidth / z;
-    const wh = canvasOps.viewHeight / z;
+    const ww = canvas.viewWidth / z;
+    const wh = canvas.viewHeight / z;
     const tl = worldToMini(wx, wy);
     return { x: tl.x, y: tl.y, width: ww * scale, height: wh * scale };
   });
@@ -69,7 +70,7 @@
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
     const world = miniToWorld(mx, my);
-    canvas.centerOnPoint(world.x, world.y, canvasOps.viewWidth, canvasOps.viewHeight);
+    canvas.centerOnPoint(world.x, world.y);
   }
 
   function onPointerDown(e: PointerEvent) {

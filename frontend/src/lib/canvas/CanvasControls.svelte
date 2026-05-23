@@ -11,10 +11,11 @@
     Layers,
     ChevronUp
   } from '@lucide/svelte';
-  import { canvas } from '../state/canvasState.svelte';
-  import { canvasOps } from './canvasOps.svelte';
+  import { getCanvasContext } from '../state/canvasState.svelte';
   import { computeLayout, LAYOUT_OPTIONS, type LayoutId } from './layouts';
   import Tooltip from '../ui/Tooltip.svelte';
+
+  const canvas = getCanvasContext();
 
   // Multiplicative zoom step — matches the wheel step in Canvas.svelte for
   // consistency between button and trackpad zoom.
@@ -47,19 +48,19 @@
   };
 
   function zoomIn() {
-    canvas.zoomBy(canvas.viewport.zoom * STEP, canvasOps.viewWidth, canvasOps.viewHeight);
+    canvas.zoomBy(canvas.viewport.zoom * STEP);
   }
 
   function zoomOut() {
-    canvas.zoomBy(-canvas.viewport.zoom * STEP, canvasOps.viewWidth, canvasOps.viewHeight);
+    canvas.zoomBy(-canvas.viewport.zoom * STEP);
   }
 
   function resetZoom() {
-    canvas.setZoom(1, canvasOps.viewWidth, canvasOps.viewHeight);
+    canvas.setZoom(1);
   }
 
   function fitAll() {
-    canvas.fitAll(canvasOps.viewWidth, canvasOps.viewHeight);
+    canvas.fitAll();
   }
 
   /** Compute the chosen layout against a fresh tile snapshot, write the new
@@ -72,9 +73,7 @@
     canvas.applyLayout(positions);
     // Defer so the tile components have a tick to react to size changes
     // (xterm fit-addon repaints on next frame) before we compute bounds.
-    requestAnimationFrame(() =>
-      canvas.fitAll(canvasOps.viewWidth, canvasOps.viewHeight)
-    );
+    requestAnimationFrame(() => canvas.fitAll());
   }
 </script>
 

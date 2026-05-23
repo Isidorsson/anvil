@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { Settings as SettingsIcon, Save, AlertTriangle, TerminalSquare } from '@lucide/svelte';
   import { projectsStore } from '../state/projectsState.svelte';
-  import { canvasOps } from '../canvas/canvasOps.svelte';
+  import { loadShells } from '../canvas/canvasOps.svelte';
   import type { ShellInfo } from '../ipc/wails';
 
   let editorCommand = $state('');
@@ -25,7 +25,7 @@
 
   onMount(() => {
     if (!projectsStore.loaded) void projectsStore.load();
-    void canvasOps.loadShells().then((s) => (shells = s));
+    void loadShells().then((s) => (shells = s));
   });
 
   async function save(e: Event) {

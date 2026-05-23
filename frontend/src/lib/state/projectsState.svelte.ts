@@ -16,6 +16,8 @@ import {
   type ProjectCommand,
   type Settings
 } from '../ipc/wails';
+import { tabs } from './tabsState.svelte';
+import { projectCanvasId } from './canvasState.svelte';
 
 class ProjectsStore {
   projects = $state<Project[]>([]);
@@ -90,6 +92,13 @@ class ProjectsStore {
       if (this.settings.activeProjectId === id) {
         this.settings = { ...this.settings, activeProjectId: '' };
       }
+      // Tear down the project's canvas tab if open — its terminals belong to
+      // a project that no longer exists, so the workspace would be orphaned.
+      const canvasId = projectCanvasId(id);
+      tabs.close(canvasId);
+      // Also forget any reopen-history entry so Ctrl+Shift+T cannot bring back
+      // a tab whose project no longer exists.
+      tabs.forgetClosed(canvasId);
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
     }
@@ -100,6 +109,11 @@ class ProjectsStore {
       await renameProject(id, name);
       const p = this.projects.find((x) => x.id === id);
       if (p) p.name = name;
+      // Keep the project's canvas tab title in sync. No-op if the tab is not
+      // open. Mutating the tab object in place fires Svelte reactivity via
+      // the deep $state proxy.
+      const tab = tabs.tabs.find((t) => t.id === projectCanvasId(id));
+      if (tab) tab.title = name;
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
     }

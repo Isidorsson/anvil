@@ -8,14 +8,14 @@
     resizeTerminal,
     killTerminal
   } from '../ipc/wails';
-  import { canvas, type TerminalTileState } from '../state/canvasState.svelte';
-  import { canvasOps } from '../canvas/canvasOps.svelte';
+  import { getCanvasContext, type TerminalTileState } from '../state/canvasState.svelte';
 
   interface Props {
     tile: TerminalTileState;
   }
 
   let { tile }: Props = $props();
+  const canvas = getCanvasContext();
 
   // Frustum culling: a tile fully outside the visible viewport (plus a small
   // prefetch margin) skips paint via visibility:hidden + content-visibility.
@@ -30,8 +30,8 @@
     const top = tile.y * z + canvas.viewport.y;
     const right = left + tile.width * z;
     const bottom = top + tile.height * z;
-    const vw = canvasOps.viewWidth;
-    const vh = canvasOps.viewHeight;
+    const vw = canvas.viewWidth;
+    const vh = canvas.viewHeight;
     if (vw === 0 || vh === 0) return true; // pre-measure: assume visible
     return (
       right >= -CULL_MARGIN &&
