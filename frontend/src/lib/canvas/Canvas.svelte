@@ -1,0 +1,90 @@
+<script lang="ts">
+  import { canvas } from '../state/canvasState.svelte';
+  import type { Snippet } from 'svelte';
+
+  interface Props {
+    /** Rendered inside the world-space transformed layer. Place terminal tiles here. */
+    children?: Snippet;
+    /** Fires on right-click with world-space coords; use for "spawn here". */
+    onContextSpawn?: (worldX: number, worldY: number) => void;
+  }
+
+  let { children, onContextSpawn }: Props = $props();
+
+  // Spacebar + drag pans, but plain left-drag also pans when not over a tile.
+  // We track mouse state on the outer div; tiles call stopPropagation on
+  // their own pointer events so dragging a tile does not pan the canvas.
+  let panning = $state(false);
+  let lastX = 0;
+  let lastY = 0;
+
+  function onPointerDown(e: PointerEvent) {
+    // middle-click or left-click on empty canvas pans
+    if (e.button !== 0 && e.button !== 1) return;
+    panning = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (!panning) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.panBy(dx, dy);
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    if (!panning) return;
+    panning = false;
+    (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+  }
+
+  function onWheel(e: WheelEvent) {
+    e.preventDefault();
+    // Trackpad/wheel: scroll = pan, ctrl+scroll OR pinch = zoom.
+    if (e.ctrlKey || e.metaKey) {
+      const factor = e.deltaY > 0 ? -0.1 : 0.1;
+      canvas.zoomAt(e.clientX, e.clientY, factor);
+    } else {
+      canvas.panBy(-e.deltaX, -e.deltaY);
+    }
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    e.preventDefault();
+    if (!onContextSpawn) return;
+    const world = canvas.screenToWorld(e.clientX, e.clientY);
+    onContextSpawn(world.x, world.y);
+  }
+</script>
+
+<div
+  role="application"
+  aria-label="Infinite terminal canvas"
+  class="relative h-full w-full overflow-hidden bg-[#0b0f17]"
+  class:cursor-grabbing={panning}
+  class:cursor-grab={!panning}
+  onpointerdown={onPointerDown}
+  onpointermove={onPointerMove}
+  onpointerup={onPointerUp}
+  onpointercancel={onPointerUp}
+  onwheel={onWheel}
+  oncontextmenu={onContextMenu}
+>
+  <div
+    class="absolute left-0 top-0 origin-top-left will-change-transform"
+    style:transform="translate({canvas.viewport.x}px, {canvas.viewport.y}px)"
+  >
+    {@render children?.()}
+  </div>
+
+  <!-- world-origin marker so the empty canvas is not visually featureless -->
+  <div
+    class="pointer-events-none absolute h-px w-px bg-slate-700"
+    style:left="{canvas.viewport.x}px"
+    style:top="{canvas.viewport.y}px"
+  ></div>
+</div>
