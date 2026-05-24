@@ -111,6 +111,50 @@
     headerEl.releasePointerCapture(e.pointerId);
   }
 
+  // ----- SE-corner resize -----
+  // Minimums chosen so the xterm grid stays usable (~28 cols × 6 rows at the
+  // default 13px font). Smaller and the prompt wraps before any output shows.
+  const MIN_TILE_WIDTH = 240;
+  const MIN_TILE_HEIGHT = 140;
+  let resizing = $state(false);
+  let resizeHandleEl: HTMLDivElement;
+  let resizeStartX = 0;
+  let resizeStartY = 0;
+  let resizeStartW = 0;
+  let resizeStartH = 0;
+
+  function onResizePointerDown(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    resizing = true;
+    resizeStartX = e.clientX;
+    resizeStartY = e.clientY;
+    resizeStartW = tile.width;
+    resizeStartH = tile.height;
+    resizeHandleEl.setPointerCapture(e.pointerId);
+  }
+
+  function onResizePointerMove(e: PointerEvent) {
+    if (!resizing) return;
+    // Screen-space delta converted to world space — without /zoom, a partial
+    // zoom-out would scale the handle's effective sensitivity, making fine
+    // resizes impossible at low zoom.
+    const z = canvas.viewport.zoom || 1;
+    const dx = (e.clientX - resizeStartX) / z;
+    const dy = (e.clientY - resizeStartY) / z;
+    tile.width = Math.max(MIN_TILE_WIDTH, resizeStartW + dx);
+    tile.height = Math.max(MIN_TILE_HEIGHT, resizeStartH + dy);
+    // xtermWrapper's ResizeObserver picks up the container size change on the
+    // next frame, debounces, and forwards cols/rows to the PTY — no direct
+    // IPC call needed here.
+  }
+
+  function onResizePointerUp(e: PointerEvent) {
+    if (!resizing) return;
+    resizing = false;
+    resizeHandleEl.releasePointerCapture(e.pointerId);
+  }
+
   function onClose() {
     // removeTerminal triggers component unmount; the onMount cleanup callback
     // calls killTerminal, so the PTY shuts down without a separate IPC here.
@@ -167,5 +211,28 @@
 
   <div class="relative flex-1 overflow-hidden p-1">
     <div bind:this={termEl} class="h-full w-full"></div>
+  </div>
+
+  <!--
+    SE corner grip. Positioned absolutely so it overlays the xterm canvas
+    edge without participating in flex layout. The two diagonal lines are
+    pure CSS borders — no SVG/icon needed at this size.
+  -->
+  <div
+    bind:this={resizeHandleEl}
+    role="separator"
+    aria-label="Resize terminal"
+    aria-orientation="vertical"
+    class="absolute bottom-0 right-0 z-10 h-3.5 w-3.5 cursor-nwse-resize"
+    style:cursor={resizing ? 'nwse-resize' : 'nwse-resize'}
+    onpointerdown={onResizePointerDown}
+    onpointermove={onResizePointerMove}
+    onpointerup={onResizePointerUp}
+    onpointercancel={onResizePointerUp}
+  >
+    <div
+      class="absolute bottom-[3px] right-[3px] h-2 w-2"
+      style:background-image="linear-gradient(135deg, transparent 0 40%, rgb(100 116 139 / 0.7) 40% 55%, transparent 55% 70%, rgb(100 116 139 / 0.7) 70% 85%, transparent 85%)"
+    ></div>
   </div>
 </div>
