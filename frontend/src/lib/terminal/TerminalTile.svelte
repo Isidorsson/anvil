@@ -115,6 +115,12 @@
   let dragOffsetX = 0;
   let dragOffsetY = 0;
 
+  // Last world position written during a drag — used to derive frame-to-frame
+  // deltas when group-moving multiple tiles together.
+  let dragLastWorldX = 0;
+  let dragLastWorldY = 0;
+  let groupDragging = false;
+
   function onHeaderPointerDown(e: PointerEvent) {
     if (e.button !== 0) return;
     // Bail if the press started on a button (close, future menu, ...). Without
@@ -130,6 +136,20 @@
     const world = canvas.screenToWorld(e.clientX, e.clientY);
     dragOffsetX = world.x - tile.x;
     dragOffsetY = world.y - tile.y;
+    dragLastWorldX = world.x;
+    dragLastWorldY = world.y;
+    // Group drag fires when this tile is part of an active multi-select. If
+    // it's not in the set, treat the drag as single-tile + reset selection
+    // unless the user is shift-clicking to extend.
+    if (canvas.isSelected(tile.id) && canvas.selectedIds.size > 1) {
+      groupDragging = true;
+    } else if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      canvas.selectOne(tile.id, true);
+      groupDragging = canvas.selectedIds.size > 1 && canvas.isSelected(tile.id);
+    } else {
+      canvas.selectOne(tile.id, false);
+      groupDragging = false;
+    }
     headerEl.setPointerCapture(e.pointerId);
   }
 
@@ -185,17 +205,29 @@
 
   function onHeaderPointerMove(e: PointerEvent) {
     if (!dragging) return;
-    // Mutate the tile prop directly — it is the same deep-proxied object
-    // stored in canvas.terminals, so changes flow through reactivity without
-    // an array lookup per move event.
     const world = canvas.screenToWorld(e.clientX, e.clientY);
-    tile.x = world.x - dragOffsetX;
-    tile.y = world.y - dragOffsetY;
+    if (groupDragging) {
+      // Move every member of the selection by the same delta so the relative
+      // layout is preserved. The drag pivot tile is included so it tracks
+      // the cursor naturally.
+      const dx = world.x - dragLastWorldX;
+      const dy = world.y - dragLastWorldY;
+      canvas.moveTiles(canvas.selectedIds, dx, dy);
+      dragLastWorldX = world.x;
+      dragLastWorldY = world.y;
+    } else {
+      // Mutate the tile prop directly — it is the same deep-proxied object
+      // stored in canvas.terminals, so changes flow through reactivity without
+      // an array lookup per move event.
+      tile.x = canvas.snap(world.x - dragOffsetX);
+      tile.y = canvas.snap(world.y - dragOffsetY);
+    }
   }
 
   function onHeaderPointerUp(e: PointerEvent) {
     if (!dragging) return;
     dragging = false;
+    groupDragging = false;
     headerEl.releasePointerCapture(e.pointerId);
   }
 
@@ -232,8 +264,8 @@
     const z = canvas.viewport.zoom || 1;
     const dx = (e.clientX - resizeStartX) / z;
     const dy = (e.clientY - resizeStartY) / z;
-    tile.width = Math.max(MIN_TILE_WIDTH, resizeStartW + dx);
-    tile.height = Math.max(MIN_TILE_HEIGHT, resizeStartH + dy);
+    tile.width = Math.max(MIN_TILE_WIDTH, canvas.snap(resizeStartW + dx));
+    tile.height = Math.max(MIN_TILE_HEIGHT, canvas.snap(resizeStartH + dy));
     // xtermWrapper's ResizeObserver picks up the container size change on the
     // next frame, debounces, and forwards cols/rows to the PTY — no direct
     // IPC call needed here.
@@ -367,8 +399,11 @@
   role="group"
   aria-label={tile.name}
   class="absolute flex flex-col overflow-hidden rounded-md border bg-[#0d1117] shadow-lg"
-  class:border-slate-700={!isMaximized}
+  class:border-slate-700={!isMaximized && !canvas.isSelected(tile.id)}
   class:border-blue-500={isMaximized}
+  class:border-blue-400={!isMaximized && canvas.isSelected(tile.id)}
+  class:ring-2={!isMaximized && canvas.isSelected(tile.id)}
+  class:ring-blue-400={!isMaximized && canvas.isSelected(tile.id)}
   style:left="{renderLeft}px"
   style:top="{renderTop}px"
   style:width="{renderWidth}px"

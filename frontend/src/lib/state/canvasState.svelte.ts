@@ -59,7 +59,15 @@ export class CanvasStore {
   // A Map wrapped in $state only reacts to set/delete at the Map level, so
   // deep mutations (the hot path during drag) silently no-op.
   terminals = $state<TerminalTileState[]>([]);
+  /** Primary focus tile — used wherever exactly one "current" tile makes
+   * sense (centerOn, palette focus). Kept distinct from `selectedIds` so
+   * multi-select doesn't lose the user's most-recent click. Typically equals
+   * the last-added member of selectedIds. */
   selectedId = $state<TerminalId | null>(null);
+  /** Multi-select set. Header drags on any member move every member by the
+   * same world-space delta. Independent of `selectedId` so adding a tile to
+   * the selection doesn't have to also reassign the primary focus. */
+  selectedIds = $state<Set<TerminalId>>(new Set());
   /** When set, exactly one tile is rendered fullscreen inside the canvas
    * viewport; other tiles are hidden until the maximize is cleared. Persists
    * across tab switches so users don't lose their zoomed view by Cmd-Tabbing. */
@@ -68,6 +76,9 @@ export class CanvasStore {
    * the store (rather than kept tile-local) so callers like F2 / palette
    * actions can request a rename without holding a component reference. */
   renamingTileId = $state<TerminalId | null>(null);
+  /** Snap-to-grid size in world-space pixels. 0 disables snapping. Applied
+   * on drag-move and resize so freshly-arranged tiles align cleanly. */
+  snapGrid = $state<number>(0);
   /** Current size of the rendered canvas viewport in CSS pixels. Updated by
    * CanvasTab's ResizeObserver. Used as the default screen-space anchor for
    * fitAll/setZoom/centerOn so callers don't have to pipe it through. */
@@ -117,6 +128,11 @@ export class CanvasStore {
     if (this.selectedId === id) this.selectedId = null;
     if (this.maximizedId === id) this.maximizedId = null;
     if (this.renamingTileId === id) this.renamingTileId = null;
+    if (this.selectedIds.has(id)) {
+      const next = new Set(this.selectedIds);
+      next.delete(id);
+      this.selectedIds = next;
+    }
   }
 
   /** Toggle the maximize state of a tile. Maximizing a different tile while
@@ -140,6 +156,71 @@ export class CanvasStore {
   beginRename(id: TerminalId | null): void {
     if (id !== null && !this.get(id)) return;
     this.renamingTileId = id;
+  }
+
+  /** True if the tile is part of the multi-select set. */
+  isSelected(id: TerminalId): boolean {
+    return this.selectedIds.has(id);
+  }
+
+  /** Replace the selection with `id` alone (or extend it when `additive`).
+   * Also bumps `selectedId` to point at the most-recent click so single-focus
+   * consumers stay in sync. Reassigns the underlying Set to ensure Svelte
+   * reactivity fires (mutating a $state Set in place does not re-run readers). */
+  selectOne(id: TerminalId, additive = false): void {
+    if (!this.get(id)) return;
+    if (additive) {
+      const next = new Set(this.selectedIds);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      this.selectedIds = next;
+      if (next.size === 0) this.selectedId = null;
+      else this.selectedId = id;
+    } else {
+      this.selectedIds = new Set([id]);
+      this.selectedId = id;
+    }
+  }
+
+  /** Replace the selection with `ids` (rubber-band release). Empty input
+   * clears. When additive, union with the existing selection. */
+  selectMany(ids: Iterable<TerminalId>, additive = false): void {
+    const valid = new Set<TerminalId>();
+    for (const id of ids) if (this.get(id)) valid.add(id);
+    if (additive) for (const id of this.selectedIds) valid.add(id);
+    this.selectedIds = valid;
+    // Pick the "highest" of the new set as primary so centerOn etc. work,
+    // falling back to keeping the old primary if it survived.
+    if (valid.size === 0) this.selectedId = null;
+    else if (!this.selectedId || !valid.has(this.selectedId)) {
+      this.selectedId = valid.values().next().value ?? null;
+    }
+  }
+
+  clearSelection(): void {
+    if (this.selectedIds.size === 0) return;
+    this.selectedIds = new Set();
+    this.selectedId = null;
+  }
+
+  /** Move every tile in `ids` by the same world-space delta. Used by group
+   * drag; honours snap-to-grid by quantising the resulting position rather
+   * than the delta so a small jiggle doesn't accumulate rounding error. */
+  moveTiles(ids: Iterable<TerminalId>, dx: number, dy: number): void {
+    for (const id of ids) {
+      const tile = this.get(id);
+      if (!tile) continue;
+      tile.x = this.snap(tile.x + dx);
+      tile.y = this.snap(tile.y + dy);
+    }
+  }
+
+  /** Quantise a world-space coordinate to the active grid. No-op when
+   * snap is disabled (grid = 0). */
+  snap(v: number): number {
+    const g = this.snapGrid;
+    if (!g || g <= 0) return v;
+    return Math.round(v / g) * g;
   }
 
   /** Clear every terminal. Components unmount and their cleanup kills the

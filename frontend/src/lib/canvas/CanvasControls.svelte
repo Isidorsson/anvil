@@ -9,7 +9,8 @@
     Columns3,
     LayoutTemplate,
     Layers,
-    ChevronUp
+    ChevronUp,
+    Grid3x3
   } from '@lucide/svelte';
   import { getCanvasContext } from '../state/canvasState.svelte';
   import { computeLayout, LAYOUT_OPTIONS, type LayoutId } from './layouts';
@@ -61,6 +62,15 @@
 
   function fitAll() {
     canvas.fitAll();
+  }
+
+  // Cycle through the few useful grid sizes. Off is the default; the active
+  // size shows on the button so the user can see at a glance what's active.
+  const SNAP_CYCLE = [0, 8, 16, 32] as const;
+  function cycleSnap() {
+    const idx = SNAP_CYCLE.indexOf(canvas.snapGrid as (typeof SNAP_CYCLE)[number]);
+    const next = SNAP_CYCLE[(idx + 1) % SNAP_CYCLE.length];
+    canvas.snapGrid = next;
   }
 
   /** Compute the chosen layout against a fresh tile snapshot, write the new
@@ -144,6 +154,28 @@
         aria-label="Recenter"
       >
         <Locate size={14} />
+      </button>
+    {/snippet}
+  </Tooltip>
+
+  <div class="mx-1 h-5 w-px bg-slate-700/80"></div>
+
+  <Tooltip label={canvas.snapGrid === 0 ? 'Snap to grid (off)' : `Snap: ${canvas.snapGrid}px`} side="top">
+    {#snippet trigger(props)}
+      <button
+        {...props}
+        class={[
+          'flex items-center gap-1 rounded p-1.5 hover:bg-slate-700/60',
+          canvas.snapGrid > 0 ? 'text-blue-300' : 'text-slate-200'
+        ].join(' ')}
+        onclick={cycleSnap}
+        aria-label="Toggle snap to grid"
+        aria-pressed={canvas.snapGrid > 0}
+      >
+        <Grid3x3 size={14} />
+        {#if canvas.snapGrid > 0}
+          <span class="text-[10px] tabular-nums">{canvas.snapGrid}</span>
+        {/if}
       </button>
     {/snippet}
   </Tooltip>
