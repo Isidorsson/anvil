@@ -12,6 +12,8 @@
   import { subscribeFileDrop } from './lib/ipc/wails';
   import { toast } from './lib/ui/toast';
   import { keybindings } from './lib/keybindings/store.svelte';
+  import { palette } from './lib/palette/paletteState.svelte';
+  import CommandPalette from './lib/palette/CommandPalette.svelte';
 
   let dragging = $state(false);
   // dragenter/leave fire on every child element transition, so track depth.
@@ -57,6 +59,12 @@
       );
     }
 
+    // Command palette. The "commands" mode pre-filters to action-oriented
+    // entries so Ctrl+Shift+P feels more like VS Code's command palette;
+    // Ctrl+P stays the broad jumper.
+    const offPaletteAll = keybindings.on('palette.open', () => palette.open('all'));
+    const offPaletteCmds = keybindings.on('palette.openCommands', () => palette.open('commands'));
+
     const unsub = subscribeFileDrop(async (_x, _y, paths) => {
       dragDepth = 0;
       dragging = false;
@@ -99,6 +107,8 @@
       offNext();
       offPrev();
       for (const off of offJumps) off();
+      offPaletteAll();
+      offPaletteCmds();
       unsub();
       window.removeEventListener('dragenter', onEnter);
       window.removeEventListener('dragleave', onLeave);
@@ -183,6 +193,8 @@
     </div>
   {/if}
 </div>
+
+<CommandPalette />
 
 <Toaster
   theme="dark"
