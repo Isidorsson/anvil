@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { X, GripHorizontal } from '@lucide/svelte';
+  import { X, GripHorizontal, Maximize2, Minimize2 } from '@lucide/svelte';
   import { createXterm } from './xtermWrapper';
   import {
     subscribePty,
@@ -17,6 +17,28 @@
   let { tile }: Props = $props();
   const canvas = getCanvasContext();
 
+  // Maximize state. When this tile is the maximized one we override its world
+  // position + size so it fills the visible canvas viewport. The parent's
+  // translate+scale world transform still applies, so we work backwards from
+  // screen-space (0,0) → world-space coords to make the tile land at the
+  // viewport edges regardless of pan/zoom.
+  const isMaximized = $derived(canvas.maximizedId === tile.id);
+  const isHiddenByMaximize = $derived(canvas.maximizedId !== null && canvas.maximizedId !== tile.id);
+  const maxPos = $derived.by(() => {
+    if (!isMaximized) return null;
+    const z = canvas.viewport.zoom || 1;
+    return {
+      left: -canvas.viewport.x / z,
+      top: -canvas.viewport.y / z,
+      width: canvas.viewWidth / z,
+      height: canvas.viewHeight / z
+    };
+  });
+  const renderLeft = $derived(maxPos?.left ?? tile.x);
+  const renderTop = $derived(maxPos?.top ?? tile.y);
+  const renderWidth = $derived(maxPos?.width ?? tile.width);
+  const renderHeight = $derived(maxPos?.height ?? tile.height);
+
   // Frustum culling: a tile fully outside the visible viewport (plus a small
   // prefetch margin) skips paint via visibility:hidden + content-visibility.
   // xterm + PTY stay mounted — incoming bytes still hit the buffer and replay
@@ -25,6 +47,8 @@
   // would change.
   const CULL_MARGIN = 200;
   const visible = $derived.by(() => {
+    if (isMaximized) return true;
+    if (isHiddenByMaximize) return false;
     const z = canvas.viewport.zoom;
     const left = tile.x * z + canvas.viewport.x;
     const top = tile.y * z + canvas.viewport.y;
@@ -87,12 +111,26 @@
     // re-targets the follow-up click event to the capture element — meaning
     // the button's onclick never fires.
     if ((e.target as HTMLElement).closest('button')) return;
+    // Dragging a maximized tile makes no sense — its world coords are derived
+    // from the viewport each frame, so any mutation would be clobbered.
+    if (isMaximized) return;
     e.stopPropagation();
     dragging = true;
     const world = canvas.screenToWorld(e.clientX, e.clientY);
     dragOffsetX = world.x - tile.x;
     dragOffsetY = world.y - tile.y;
     headerEl.setPointerCapture(e.pointerId);
+  }
+
+  function onHeaderDoubleClick(e: MouseEvent) {
+    // Skip dbl-clicks that originated on a header button so close/maximize
+    // clicks don't also trigger the toggle.
+    if ((e.target as HTMLElement).closest('button')) return;
+    canvas.toggleMaximize(tile.id);
+  }
+
+  function onToggleMaximize() {
+    canvas.toggleMaximize(tile.id);
   }
 
   function onHeaderPointerMove(e: PointerEvent) {
@@ -117,7 +155,9 @@
   const MIN_TILE_WIDTH = 240;
   const MIN_TILE_HEIGHT = 140;
   let resizing = $state(false);
-  let resizeHandleEl: HTMLDivElement;
+  // $state so bind:this still tracks across the {#if !isMaximized} mount/unmount
+  // — without it Svelte warns and the unbound ref can be left dangling.
+  let resizeHandleEl = $state<HTMLDivElement | null>(null);
   let resizeStartX = 0;
   let resizeStartY = 0;
   let resizeStartW = 0;
@@ -131,7 +171,7 @@
     resizeStartY = e.clientY;
     resizeStartW = tile.width;
     resizeStartH = tile.height;
-    resizeHandleEl.setPointerCapture(e.pointerId);
+    resizeHandleEl?.setPointerCapture(e.pointerId);
   }
 
   function onResizePointerMove(e: PointerEvent) {
@@ -152,7 +192,7 @@
   function onResizePointerUp(e: PointerEvent) {
     if (!resizing) return;
     resizing = false;
-    resizeHandleEl.releasePointerCapture(e.pointerId);
+    resizeHandleEl?.releasePointerCapture(e.pointerId);
   }
 
   function onClose() {
@@ -171,16 +211,18 @@
 <div
   role="group"
   aria-label={tile.name}
-  class="absolute flex flex-col overflow-hidden rounded-md border border-slate-700/80 bg-[#0d1117] shadow-lg"
-  style:left="{tile.x}px"
-  style:top="{tile.y}px"
-  style:width="{tile.width}px"
-  style:height="{tile.height}px"
-  style:z-index={tile.zIndex}
+  class="absolute flex flex-col overflow-hidden rounded-md border bg-[#0d1117] shadow-lg"
+  class:border-slate-700={!isMaximized}
+  class:border-blue-500={isMaximized}
+  style:left="{renderLeft}px"
+  style:top="{renderTop}px"
+  style:width="{renderWidth}px"
+  style:height="{renderHeight}px"
+  style:z-index={isMaximized ? 1_000_000 : tile.zIndex}
   style:visibility={visible ? 'visible' : 'hidden'}
   style:content-visibility={visible ? 'visible' : 'hidden'}
   style:pointer-events={visible ? 'auto' : 'none'}
-  style:contain-intrinsic-size="{tile.width}px {tile.height}px"
+  style:contain-intrinsic-size="{renderWidth}px {renderHeight}px"
   onpointerdown={stopPointer}
   onwheel={(e) => e.stopPropagation()}
 >
@@ -188,25 +230,39 @@
     bind:this={headerEl}
     role="toolbar"
     tabindex="-1"
-    aria-label="Terminal header — drag to move"
+    aria-label="Terminal header — drag to move, double-click to maximize"
     class="flex h-7 shrink-0 select-none items-center justify-between border-b border-slate-700/80 bg-slate-800/60 px-2 text-xs text-slate-300"
-    style:cursor={dragging ? 'grabbing' : 'grab'}
+    style:cursor={isMaximized ? 'default' : dragging ? 'grabbing' : 'grab'}
     onpointerdown={onHeaderPointerDown}
     onpointermove={onHeaderPointerMove}
     onpointerup={onHeaderPointerUp}
     onpointercancel={onHeaderPointerUp}
+    ondblclick={onHeaderDoubleClick}
   >
     <span class="flex items-center gap-1.5 truncate">
       <GripHorizontal size={12} class="shrink-0 text-slate-500" />
       <span class="truncate">{tile.name}</span>
     </span>
-    <button
-      class="flex items-center rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
-      title="Close terminal"
-      onclick={onClose}
-    >
-      <X size={12} />
-    </button>
+    <div class="flex items-center gap-0.5">
+      <button
+        class="flex items-center rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+        title={isMaximized ? 'Restore (Esc)' : 'Maximize (F11)'}
+        onclick={onToggleMaximize}
+      >
+        {#if isMaximized}
+          <Minimize2 size={12} />
+        {:else}
+          <Maximize2 size={12} />
+        {/if}
+      </button>
+      <button
+        class="flex items-center rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+        title="Close terminal"
+        onclick={onClose}
+      >
+        <X size={12} />
+      </button>
+    </div>
   </div>
 
   <div class="relative flex-1 overflow-hidden p-1">
@@ -216,8 +272,10 @@
   <!--
     SE corner grip. Positioned absolutely so it overlays the xterm canvas
     edge without participating in flex layout. The two diagonal lines are
-    pure CSS borders — no SVG/icon needed at this size.
+    pure CSS borders — no SVG/icon needed at this size. Hidden while the
+    tile is maximized because its size is derived from the viewport.
   -->
+  {#if !isMaximized}
   <div
     bind:this={resizeHandleEl}
     role="separator"
@@ -235,4 +293,5 @@
       style:background-image="linear-gradient(135deg, transparent 0 40%, rgb(100 116 139 / 0.7) 40% 55%, transparent 55% 70%, rgb(100 116 139 / 0.7) 70% 85%, transparent 85%)"
     ></div>
   </div>
+  {/if}
 </div>

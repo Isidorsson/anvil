@@ -60,6 +60,10 @@ export class CanvasStore {
   // deep mutations (the hot path during drag) silently no-op.
   terminals = $state<TerminalTileState[]>([]);
   selectedId = $state<TerminalId | null>(null);
+  /** When set, exactly one tile is rendered fullscreen inside the canvas
+   * viewport; other tiles are hidden until the maximize is cleared. Persists
+   * across tab switches so users don't lose their zoomed view by Cmd-Tabbing. */
+  maximizedId = $state<TerminalId | null>(null);
   /** Current size of the rendered canvas viewport in CSS pixels. Updated by
    * CanvasTab's ResizeObserver. Used as the default screen-space anchor for
    * fitAll/setZoom/centerOn so callers don't have to pipe it through. */
@@ -107,6 +111,24 @@ export class CanvasStore {
     // Filter-reassign — see addTerminal comment.
     this.terminals = this.terminals.filter((t) => t.id !== id);
     if (this.selectedId === id) this.selectedId = null;
+    if (this.maximizedId === id) this.maximizedId = null;
+  }
+
+  /** Toggle the maximize state of a tile. Maximizing a different tile while
+   * one is already maximized swaps the target (matches IDE "zoom editor"
+   * behaviour where you can flip between fullscreen panes). */
+  toggleMaximize(id: TerminalId): void {
+    if (!this.get(id)) return;
+    this.maximizedId = this.maximizedId === id ? null : id;
+    if (this.maximizedId === id) {
+      this.selectedId = id;
+      this.bringToFront(id);
+    }
+  }
+
+  /** Clear any active maximize. No-op when nothing is maximized. */
+  clearMaximize(): void {
+    this.maximizedId = null;
   }
 
   /** Clear every terminal. Components unmount and their cleanup kills the
