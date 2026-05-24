@@ -47,6 +47,10 @@ export interface Settings {
   /** Project ID whose path is used as the cwd for sidebar-spawned terminals.
    * Empty = fall back to the user's home dir. */
   activeProjectId?: string;
+  /** Per-action keybinding overrides, keyed by action id. Values are KeySpec
+   * strings (see lib/keybindings/specs.ts). Missing entry = default. Empty
+   * string entry = explicitly unbound. */
+  keybindings?: Record<string, string>;
 }
 
 type WailsBindings = {

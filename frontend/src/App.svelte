@@ -11,6 +11,7 @@
   import { projectsStore } from './lib/state/projectsState.svelte';
   import { subscribeFileDrop } from './lib/ipc/wails';
   import { toast } from './lib/ui/toast';
+  import { keybindings } from './lib/keybindings/store.svelte';
 
   let dragging = $state(false);
   // dragenter/leave fire on every child element transition, so track depth.
@@ -19,7 +20,23 @@
   let dragDepth = 0;
 
   onMount(() => {
-    if (!projectsStore.loaded) void projectsStore.load();
+    // Load settings first, then mirror keybindings into the dispatcher cache.
+    // Existing call sites that fire before this completes (other onMounts) will
+    // see defaults until the await settles — same behaviour as before for any
+    // setting that lives in projectsStore.settings.
+    if (!projectsStore.loaded) {
+      void projectsStore.load().then(() => keybindings.syncFromSettings());
+    } else {
+      keybindings.syncFromSettings();
+    }
+
+    // Register Ctrl+Shift+T via the new dispatcher. Replaces the inline
+    // handler that used to live on a raw keydown listener so the user can
+    // rebind it from Settings.
+    const offReopen = keybindings.on('tab.reopen', () => {
+      const opened = tabs.reopenLastClosed();
+      if (!opened) toast.info('No recently closed tabs');
+    });
 
     const unsub = subscribeFileDrop(async (_x, _y, paths) => {
       dragDepth = 0;
@@ -56,24 +73,12 @@
     window.addEventListener('dragleave', onLeave);
     window.addEventListener('drop', onDrop);
 
-    // Ctrl/Cmd + Shift + T = reopen last closed tab. Matches browser muscle
-    // memory. xterm doesn't consume this combo, so the bubble reaches us
-    // even when a terminal is focused.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 't') {
-        e.preventDefault();
-        const opened = tabs.reopenLastClosed();
-        if (!opened) toast.info('No recently closed tabs');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-
     return () => {
+      offReopen();
       unsub();
       window.removeEventListener('dragenter', onEnter);
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('drop', onDrop);
-      window.removeEventListener('keydown', onKeyDown);
     };
   });
 </script>

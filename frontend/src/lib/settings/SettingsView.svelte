@@ -1,9 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Settings as SettingsIcon, Save, AlertTriangle, TerminalSquare } from '@lucide/svelte';
+  import {
+    Settings as SettingsIcon,
+    Save,
+    AlertTriangle,
+    TerminalSquare,
+    Keyboard,
+    RotateCcw
+  } from '@lucide/svelte';
   import { projectsStore } from '../state/projectsState.svelte';
   import { loadShells } from '../canvas/canvasOps.svelte';
   import type { ShellInfo } from '../ipc/wails';
+  import { ACTIONS, type ActionCategory } from '../keybindings/registry';
+  import { keybindings } from '../keybindings/store.svelte';
+  import KeybindingCapture from '../keybindings/KeybindingCapture.svelte';
 
   let editorCommand = $state('');
   let defaultShell = $state('');
@@ -54,6 +64,24 @@
     { cmd: 'idea', label: 'IntelliJ IDEA' },
     { cmd: 'nvim', label: 'Neovim' }
   ];
+
+  // Group actions by category for the keybindings table. Stable order so the
+  // sections don't jump as the user rebinds entries.
+  const KEYBIND_CATEGORY_ORDER: ActionCategory[] = [
+    'Palette',
+    'Tabs',
+    'Tile',
+    'Canvas',
+    'Terminal'
+  ];
+  const keybindGroups = KEYBIND_CATEGORY_ORDER.map((cat) => ({
+    category: cat,
+    actions: ACTIONS.filter((a) => a.category === cat)
+  })).filter((g) => g.actions.length > 0);
+
+  function resetAllKeybindings() {
+    void keybindings.resetAll();
+  }
 </script>
 
 <div class="flex h-full w-full flex-col overflow-y-auto bg-[#0b0f17]">
@@ -136,4 +164,48 @@
       {/if}
     </div>
   </form>
+
+  <section class="mx-auto w-full max-w-xl space-y-3 border-t border-slate-800 p-5">
+    <div class="flex items-center justify-between">
+      <h2 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <Keyboard size={12} /> Keybindings
+      </h2>
+      <button
+        type="button"
+        onclick={resetAllKeybindings}
+        class="flex items-center gap-1 rounded border border-slate-700 bg-slate-800/60 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
+      >
+        <RotateCcw size={10} /> Reset all
+      </button>
+    </div>
+    <p class="text-xs text-slate-400">
+      Click a shortcut to rebind. Press Esc during capture to cancel. Use the
+      <kbd class="rounded border border-slate-700 bg-slate-800/80 px-1 font-mono text-[10px] text-slate-400">×</kbd>
+      to unbind, or <kbd class="rounded border border-slate-700 bg-slate-800/80 px-1 font-mono text-[10px] text-slate-400">↺</kbd>
+      to restore the default. <span class="font-mono text-slate-500">CmdOrCtrl</span>
+      maps to <span class="font-mono text-slate-500">Ctrl</span> on Windows/Linux,
+      <span class="font-mono text-slate-500">Cmd</span> on macOS.
+    </p>
+
+    {#each keybindGroups as group (group.category)}
+      <div class="rounded-md border border-slate-800 bg-[#0d1117]/60">
+        <div class="border-b border-slate-800 px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500">
+          {group.category}
+        </div>
+        <ul class="divide-y divide-slate-800/60">
+          {#each group.actions as action (action.id)}
+            <li class="flex items-center gap-3 px-3 py-2">
+              <div class="min-w-0 flex-1">
+                <div class="text-xs text-slate-200">{action.label}</div>
+                {#if action.description}
+                  <div class="text-[10px] text-slate-500">{action.description}</div>
+                {/if}
+              </div>
+              <KeybindingCapture actionId={action.id} />
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/each}
+  </section>
 </div>

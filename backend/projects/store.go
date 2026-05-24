@@ -46,6 +46,12 @@ type Settings struct {
 	// path when no explicit cwd is supplied. Empty = no project pinned, falls
 	// back to the user's home dir.
 	ActiveProjectID string `json:"activeProjectId,omitempty"`
+	// Keybindings stores user overrides for the default keybinding registry,
+	// keyed by action id. Values are KeySpec strings (e.g. "CmdOrCtrl+P",
+	// "Ctrl+Shift+T"). Defaults live in the frontend registry; only diffs are
+	// persisted so changing a default in code does not require migration.
+	// An empty string explicitly clears a default (action becomes unbound).
+	Keybindings map[string]string `json:"keybindings,omitempty"`
 }
 
 func defaultSettings() Settings {
