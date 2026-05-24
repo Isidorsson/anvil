@@ -30,13 +30,32 @@
       keybindings.syncFromSettings();
     }
 
-    // Register Ctrl+Shift+T via the new dispatcher. Replaces the inline
-    // handler that used to live on a raw keydown listener so the user can
-    // rebind it from Settings.
+    // Tab nav handlers. All flow through the dispatcher so they appear in
+    // Settings and can be rebound. The dispatcher already preventDefaults on
+    // a hit, so the webview won't also act on Ctrl+T / Ctrl+W.
     const offReopen = keybindings.on('tab.reopen', () => {
       const opened = tabs.reopenLastClosed();
       if (!opened) toast.info('No recently closed tabs');
     });
+    const offNew = keybindings.on('tab.new', () => {
+      tabs.openNewCanvas();
+    });
+    const offClose = keybindings.on('tab.close', () => {
+      if (tabs.activeId) tabs.close(tabs.activeId);
+    });
+    const offNext = keybindings.on('tab.next', () => focusTabByOffset(1));
+    const offPrev = keybindings.on('tab.prev', () => focusTabByOffset(-1));
+    // Ctrl+1..9 → jump to tab N. Built dynamically so adding/removing jump
+    // actions in the registry just works.
+    const offJumps: Array<() => void> = [];
+    for (let i = 1; i <= 9; i++) {
+      offJumps.push(
+        keybindings.on(`tab.jump${i}`, () => {
+          const target = tabs.tabs[i - 1];
+          if (target) tabs.focus(target.id);
+        })
+      );
+    }
 
     const unsub = subscribeFileDrop(async (_x, _y, paths) => {
       dragDepth = 0;
@@ -75,12 +94,31 @@
 
     return () => {
       offReopen();
+      offNew();
+      offClose();
+      offNext();
+      offPrev();
+      for (const off of offJumps) off();
       unsub();
       window.removeEventListener('dragenter', onEnter);
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('drop', onDrop);
     };
   });
+
+  /** Move focus by ±1 through the tab strip, wrapping at the ends. No-op if
+   * the bar is empty (the activeId is '' in that state). */
+  function focusTabByOffset(delta: number) {
+    if (tabs.tabs.length === 0) return;
+    const idx = tabs.tabs.findIndex((t) => t.id === tabs.activeId);
+    if (idx < 0) {
+      tabs.focus(tabs.tabs[0].id);
+      return;
+    }
+    const len = tabs.tabs.length;
+    const next = (idx + delta + len) % len;
+    tabs.focus(tabs.tabs[next].id);
+  }
 </script>
 
 <!--

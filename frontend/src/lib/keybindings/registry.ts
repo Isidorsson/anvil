@@ -33,7 +33,10 @@ export const ACTIONS: ActionDef[] = [
 
   // Tabs
   { id: 'tab.new', label: 'New canvas tab', category: 'Tabs', defaultBinding: 'CmdOrCtrl+T' },
-  { id: 'tab.close', label: 'Close active tab', category: 'Tabs', defaultBinding: 'CmdOrCtrl+W' },
+  // Default uses Shift+W to avoid clobbering bash's Ctrl+W = `unix-word-rubout`
+  // when a terminal has focus. Users who never use that readline keybind can
+  // rebind to plain Ctrl+W in Settings.
+  { id: 'tab.close', label: 'Close active tab', category: 'Tabs', defaultBinding: 'CmdOrCtrl+Shift+W' },
   { id: 'tab.reopen', label: 'Reopen last closed tab', category: 'Tabs', defaultBinding: 'CmdOrCtrl+Shift+T' },
   { id: 'tab.next', label: 'Focus next tab', category: 'Tabs', defaultBinding: 'Ctrl+Tab' },
   { id: 'tab.prev', label: 'Focus previous tab', category: 'Tabs', defaultBinding: 'Ctrl+Shift+Tab' },
