@@ -133,6 +133,45 @@
     canvas.toggleMaximize(tile.id);
   }
 
+  // ----- inline rename -----
+  // Rename target lives on the store so callers outside this component (F2
+  // keybind, future palette action) can trigger an edit without holding a
+  // component reference.
+  const renaming = $derived(canvas.renamingTileId === tile.id);
+  let renameDraft = $state('');
+
+  // Whenever this tile flips into renaming mode, prime the input with the
+  // current name. Without this the draft would carry over from a previous
+  // rename attempt or render empty on first edit.
+  $effect(() => {
+    if (renaming) renameDraft = tile.name;
+  });
+
+  function startRename() {
+    canvas.beginRename(tile.id);
+  }
+
+  function commitRename() {
+    const next = renameDraft.trim();
+    canvas.beginRename(null);
+    if (!next || next === tile.name) return;
+    canvas.renameTerminal(tile.id, next);
+  }
+
+  function cancelRename() {
+    canvas.beginRename(null);
+  }
+
+  function onRenameKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitRename();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelRename();
+    }
+  }
+
   function onHeaderPointerMove(e: PointerEvent) {
     if (!dragging) return;
     // Mutate the tile prop directly — it is the same deep-proxied object
@@ -239,9 +278,34 @@
     onpointercancel={onHeaderPointerUp}
     ondblclick={onHeaderDoubleClick}
   >
-    <span class="flex items-center gap-1.5 truncate">
+    <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate">
       <GripHorizontal size={12} class="shrink-0 text-slate-500" />
-      <span class="truncate">{tile.name}</span>
+      {#if renaming}
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          type="text"
+          bind:value={renameDraft}
+          class="min-w-0 flex-1 rounded border border-blue-500 bg-slate-900 px-1 text-xs text-slate-100 focus:outline-none"
+          autofocus
+          onclick={(e) => e.stopPropagation()}
+          onpointerdown={(e) => e.stopPropagation()}
+          onkeydown={onRenameKey}
+          onblur={commitRename}
+        />
+      {:else}
+        <button
+          type="button"
+          class="min-w-0 flex-1 truncate text-left"
+          title="Double-click to rename"
+          ondblclick={(e) => {
+            e.stopPropagation();
+            startRename();
+          }}
+          onpointerdown={(e) => e.stopPropagation()}
+        >
+          {tile.name}
+        </button>
+      {/if}
     </span>
     <div class="flex items-center gap-0.5">
       <button

@@ -80,6 +80,12 @@
       if (!isActive()) return false;
       store.fitAll();
     });
+    const offRename = keybindings.on('tile.rename', () => {
+      if (!isActive()) return false;
+      const id = store.maximizedId ?? store.selectedId;
+      if (!id) return false;
+      store.beginRename(id);
+    });
 
     return () => {
       offMax();
@@ -88,6 +94,7 @@
       offZoomOut();
       offZoomReset();
       offFitAll();
+      offRename();
     };
   });
 

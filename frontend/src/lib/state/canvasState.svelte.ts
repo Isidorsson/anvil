@@ -64,6 +64,10 @@ export class CanvasStore {
    * viewport; other tiles are hidden until the maximize is cleared. Persists
    * across tab switches so users don't lose their zoomed view by Cmd-Tabbing. */
   maximizedId = $state<TerminalId | null>(null);
+  /** Tile whose header should display the inline rename input. Lifted into
+   * the store (rather than kept tile-local) so callers like F2 / palette
+   * actions can request a rename without holding a component reference. */
+  renamingTileId = $state<TerminalId | null>(null);
   /** Current size of the rendered canvas viewport in CSS pixels. Updated by
    * CanvasTab's ResizeObserver. Used as the default screen-space anchor for
    * fitAll/setZoom/centerOn so callers don't have to pipe it through. */
@@ -112,6 +116,7 @@ export class CanvasStore {
     this.terminals = this.terminals.filter((t) => t.id !== id);
     if (this.selectedId === id) this.selectedId = null;
     if (this.maximizedId === id) this.maximizedId = null;
+    if (this.renamingTileId === id) this.renamingTileId = null;
   }
 
   /** Toggle the maximize state of a tile. Maximizing a different tile while
@@ -129,6 +134,12 @@ export class CanvasStore {
   /** Clear any active maximize. No-op when nothing is maximized. */
   clearMaximize(): void {
     this.maximizedId = null;
+  }
+
+  /** Begin (or cancel) an inline rename on a tile. Pass null to dismiss. */
+  beginRename(id: TerminalId | null): void {
+    if (id !== null && !this.get(id)) return;
+    this.renamingTileId = id;
   }
 
   /** Clear every terminal. Components unmount and their cleanup kills the
