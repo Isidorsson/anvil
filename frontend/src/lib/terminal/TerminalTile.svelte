@@ -1,6 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { X, GripHorizontal, Maximize2, Minimize2 } from '@lucide/svelte';
+  import {
+    X,
+    GripHorizontal,
+    Maximize2,
+    Minimize2,
+    Search,
+    ChevronUp,
+    ChevronDown,
+    CaseSensitive
+  } from '@lucide/svelte';
   import { createXterm } from './xtermWrapper';
   import {
     subscribePty,
@@ -9,6 +18,8 @@
     killTerminal
   } from '../ipc/wails';
   import { getCanvasContext, type TerminalTileState } from '../state/canvasState.svelte';
+  import { keybindings } from '../keybindings/store.svelte';
+  import { toast } from '../ui/toast';
 
   interface Props {
     tile: TerminalTileState;
@@ -234,6 +245,111 @@
     resizeHandleEl?.releasePointerCapture(e.pointerId);
   }
 
+  // ----- in-tile search overlay -----
+  let searching = $state(false);
+  let searchQuery = $state('');
+  let searchCase = $state(false);
+  let searchEl = $state<HTMLInputElement | null>(null);
+
+  function openSearch() {
+    searching = true;
+    canvas.selectedId = tile.id;
+    // Focus the input on the next tick so the autofocus attribute fires after
+    // the input has actually mounted.
+    queueMicrotask(() => searchEl?.focus());
+  }
+
+  function closeSearch() {
+    searching = false;
+    handle?.search.clearDecorations();
+  }
+
+  function findNext() {
+    if (!handle || !searchQuery) return;
+    handle.search.findNext(searchQuery, { caseSensitive: searchCase });
+  }
+
+  function findPrev() {
+    if (!handle || !searchQuery) return;
+    handle.search.findPrevious(searchQuery, { caseSensitive: searchCase });
+  }
+
+  function onSearchKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.shiftKey) findPrev();
+      else findNext();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeSearch();
+    }
+  }
+
+  async function doCopy(): Promise<boolean> {
+    if (!handle) return false;
+    const sel = handle.term.getSelection();
+    if (!sel) return false;
+    try {
+      await navigator.clipboard.writeText(sel);
+      return true;
+    } catch (err) {
+      toast.error('Copy failed', err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+
+  async function doPaste(): Promise<boolean> {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text) return false;
+      const bytes = new TextEncoder().encode(text);
+      void writeToTerminal(tile.id, bytes);
+      return true;
+    } catch (err) {
+      toast.error('Paste failed', err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+
+  function isSelected(): boolean {
+    return canvas.selectedId === tile.id;
+  }
+
+  // Per-tile keybind registration. Handlers decline (return false) when this
+  // tile is not the selected one so the dispatcher walks down the stack to
+  // the tile that should actually receive the keystroke.
+  onMount(() => {
+    const offCopy = keybindings.on('term.copy', () => {
+      if (!isSelected()) return false;
+      // Only claim the event when there's actually a selection — otherwise we
+      // would swallow Ctrl+Shift+C inside an empty terminal and the user would
+      // think the binding is broken.
+      if (!handle?.term.hasSelection()) return false;
+      void doCopy();
+    });
+    const offPaste = keybindings.on('term.paste', () => {
+      if (!isSelected()) return false;
+      void doPaste();
+    });
+    const offSearch = keybindings.on('term.search', () => {
+      if (!isSelected()) return false;
+      openSearch();
+    });
+    const offSearchClose = keybindings.on('term.searchClose', () => {
+      // Escape is shared with tile.exitMaximize — return false unless we're
+      // the selected tile AND the search overlay is actually open, so the
+      // dispatcher can pass the key on to the maximize handler when relevant.
+      if (!isSelected() || !searching) return false;
+      closeSearch();
+    });
+    return () => {
+      offCopy();
+      offPaste();
+      offSearch();
+      offSearchClose();
+    };
+  });
+
   function onClose() {
     // removeTerminal triggers component unmount; the onMount cleanup callback
     // calls killTerminal, so the PTY shuts down without a separate IPC here.
@@ -310,6 +426,13 @@
     <div class="flex items-center gap-0.5">
       <button
         class="flex items-center rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+        title="Search (Ctrl+F)"
+        onclick={openSearch}
+      >
+        <Search size={12} />
+      </button>
+      <button
+        class="flex items-center rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
         title={isMaximized ? 'Restore (Esc)' : 'Maximize (F11)'}
         onclick={onToggleMaximize}
       >
@@ -331,6 +454,71 @@
 
   <div class="relative flex-1 overflow-hidden p-1">
     <div bind:this={termEl} class="h-full w-full"></div>
+
+    {#if searching}
+      <!--
+        Search overlay sits over the top-right of the terminal area. We block
+        wheel/pointer propagation so panning the canvas or scrolling the
+        xterm buffer underneath doesn't fire while the user is typing.
+      -->
+      <div
+        role="search"
+        class="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-md border border-slate-700 bg-[#0d1117]/95 p-1 shadow-lg backdrop-blur-sm"
+        onpointerdown={(e) => e.stopPropagation()}
+        onwheel={(e) => e.stopPropagation()}
+      >
+        <Search size={11} class="ml-1 text-slate-500" />
+        <input
+          bind:this={searchEl}
+          bind:value={searchQuery}
+          type="text"
+          placeholder="Find in buffer…"
+          aria-label="Find in terminal buffer"
+          class="w-44 rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+          onkeydown={onSearchKey}
+          oninput={() => findNext()}
+        />
+        <button
+          type="button"
+          title="Match case"
+          aria-pressed={searchCase}
+          class={[
+            'rounded p-1 hover:bg-slate-800',
+            searchCase ? 'text-blue-300' : 'text-slate-500'
+          ].join(' ')}
+          onclick={() => {
+            searchCase = !searchCase;
+            findNext();
+          }}
+        >
+          <CaseSensitive size={11} />
+        </button>
+        <button
+          type="button"
+          title="Previous (Shift+Enter)"
+          class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          onclick={findPrev}
+        >
+          <ChevronUp size={11} />
+        </button>
+        <button
+          type="button"
+          title="Next (Enter)"
+          class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          onclick={findNext}
+        >
+          <ChevronDown size={11} />
+        </button>
+        <button
+          type="button"
+          title="Close (Esc)"
+          class="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+          onclick={closeSearch}
+        >
+          <X size={11} />
+        </button>
+      </div>
+    {/if}
   </div>
 
   <!--

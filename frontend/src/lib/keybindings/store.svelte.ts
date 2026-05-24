@@ -144,8 +144,11 @@ class KeybindingsStore {
   }
 
   /** Capture-phase keydown — dispatches the first matching action whose
-   * handler accepts the event. Bound as an arrow so addEventListener gets a
-   * stable reference (useful if we ever need removal). */
+   * handler accepts the event. Walks the per-action handler stack top-down
+   * because handlers can decline an event (returning `false`) when they
+   * aren't the right target — e.g. an inactive canvas's tile.rename handler
+   * declines so the active canvas's handler gets a turn. Bound as an arrow so
+   * addEventListener gets a stable reference (useful if we ever need removal). */
   private handleKeydown = (e: KeyboardEvent) => {
     for (const action of ACTIONS) {
       const spec = this.bindings.get(action.id);
@@ -153,9 +156,14 @@ class KeybindingsStore {
       if (!matchSpec(spec, e)) continue;
       const stack = this.handlers.get(action.id);
       if (!stack || stack.length === 0) continue;
-      const handler = stack[stack.length - 1];
-      const result = handler(e);
-      if (result === false) continue;
+      let claimed = false;
+      for (let i = stack.length - 1; i >= 0; i--) {
+        const result = stack[i](e);
+        if (result === false) continue;
+        claimed = true;
+        break;
+      }
+      if (!claimed) continue;
       // Default: claim the event so the browser does not pass Ctrl+W on to
       // the webview's "close window" path, etc.
       e.preventDefault();

@@ -2,6 +2,7 @@ import { Terminal, type ITerminalOptions } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { CanvasAddon } from '@xterm/addon-canvas';
+import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
 
 // CRITICAL: instances returned by createXterm() must NEVER be wrapped in
 // Svelte 5 `$state(...)`. The Terminal class relies on internal getters that
@@ -27,6 +28,7 @@ const DEFAULT_OPTIONS: ITerminalOptions = {
 export interface XtermHandle {
   term: Terminal;
   fit: FitAddon;
+  search: SearchAddon;
   /** Tear down everything: dispose Terminal, disconnect observers. */
   dispose(): void;
   /**
@@ -35,6 +37,9 @@ export interface XtermHandle {
    */
   syncSize(send: (cols: number, rows: number) => void): void;
 }
+
+/** Re-exported so callers don't need to import the addon package directly. */
+export type SearchOptions = ISearchOptions;
 
 /**
  * Create + mount an xterm.js instance into `container`. Caller owns disposing
@@ -46,8 +51,10 @@ export function createXterm(
 ): XtermHandle {
   const term = new Terminal(DEFAULT_OPTIONS);
   const fit = new FitAddon();
+  const search = new SearchAddon();
 
   term.loadAddon(fit);
+  term.loadAddon(search);
   term.loadAddon(new WebLinksAddon((_event, uri) => {
     // Restrict to http(s) so a hostile escape sequence can not surface
     // file:/// or custom-protocol links.
@@ -82,6 +89,7 @@ export function createXterm(
   return {
     term,
     fit,
+    search,
     syncSize(send) {
       pendingResize = send;
       // Also send once immediately so the PTY learns about the initial size.
@@ -91,6 +99,8 @@ export function createXterm(
       observer.disconnect();
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       inputDisposable.dispose();
+      // SearchAddon registers as a Terminal addon so term.dispose() will also
+      // dispose it. Calling dispose ourselves first would double-dispose.
       term.dispose();
     }
   };
